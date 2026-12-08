@@ -4,7 +4,7 @@
 // cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish,
 //           ingredients [{amount, item}], steps (eine Zeile = ein Schritt), note, photo (Data-URL), order}
 
-const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler' };
+const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse' };
 const CT_GARNISH = { lime: 'Limette', orange: 'Orange', pineapple: 'Ananas', mint: 'Minze', cherry: 'Kirsche', none: 'keine' };
 const ctState = { filter: 'all', query: '' };
 const canEditCt = () => Auth.can('cocktails_bearbeiten');
@@ -52,6 +52,8 @@ function cocktailSvg(c) {
     hurricane: { glass: 'M64 34 C50 70 72 96 84 118 C92 134 84 150 90 160 L110 160 C116 150 108 134 116 118 C128 96 150 70 136 34 Z',
       liquid: 'M64 58 C58 82 76 102 86 118 C93 132 87 148 92 156 L108 156 C113 148 107 132 114 118 C124 102 142 82 136 58 Z', base: true, straw: true },
     cocktail: { glass: 'M36 46 L164 46 L106 112 L106 160 L94 160 L94 112 Z', liquid: 'M50 58 L150 58 L100 106 Z', base: true },
+    tasse: { glass: 'M52 62 L136 62 L132 166 Q131 176 121 176 L67 176 Q57 176 56 166 Z', liquid: 'M55 82 L133 82 L129 164 Q128 172 120 172 L68 172 Q60 172 59 164 Z',
+      handle: 'M135 84 C172 84 172 148 132 148' },
   };
   const s = shapes[c.glass] || shapes.highball;
   const garnish = {
@@ -68,14 +70,19 @@ function cocktailSvg(c) {
     ${s.straw ? '<path d="M112 176 L128 12" stroke="#e8505b" stroke-width="6" stroke-linecap="round"/>' : ''}
     <path d="${s.liquid}" fill="url(#${id})"/>
     ${(s.ice || []).map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="20" rx="5" fill="#fff" opacity=".45" transform="rotate(12 ${x + 11} ${y + 10})"/>`).join('')}
+    ${s.handle ? `<path d="${s.handle}" fill="none" stroke="#9fb3c4" stroke-width="7" stroke-linecap="round" opacity=".8"/>` : ''}
     <path d="${s.glass}" fill="#ffffff" fill-opacity=".18" stroke="#9fb3c4" stroke-width="3" stroke-linejoin="round"/>
     ${s.base ? '<ellipse cx="100" cy="164" rx="36" ry="7" fill="#ffffff" fill-opacity=".3" stroke="#9fb3c4" stroke-width="3"/>' : ''}
     ${garnish}
   </svg>`;
 }
 
-const ctImage = c => c.photo ? `<img src="${c.photo}" alt="${esc(c.name)}" class="ct-photo">` : cocktailSvg(c);
-const ctBadge = c => c.alcoholic ? '<span class="tag warn">mit Alkohol · ab 18</span>' : '<span class="tag ok">alkoholfrei</span>';
+// Essen ohne Foto: Teller statt Glas
+const foodSvg = c => `<svg viewBox="0 0 200 200" class="ct-svg" role="img" aria-label="${esc(c.name)}">
+    <circle cx="100" cy="104" r="92" fill="#f0a64a" opacity=".18"/><text x="100" y="134" font-size="96" text-anchor="middle">🍽️</text></svg>`;
+const ctImage = c => c.photo ? `<img src="${c.photo}" alt="${esc(c.name)}" class="ct-photo">` : c.food ? foodSvg(c) : cocktailSvg(c);
+const ctBadge = c => c.food ? '<span class="tag">🍽️ Essen</span>'
+  : c.alcoholic ? '<span class="tag warn">mit Alkohol · ab 18</span>' : '<span class="tag ok">alkoholfrei</span>';
 
 // ---------- Übersicht ----------
 async function renderCocktails() {
@@ -85,13 +92,13 @@ async function renderCocktails() {
   view.innerHTML = `
     <div class="card">
       <div class="action-row">
-        ${edit ? '<button class="btn primary" id="ctNew">＋ Cocktail</button>' : ''}
+        ${edit ? '<button class="btn primary" id="ctNew">＋ Cocktail</button><button class="btn primary" id="ctNewFood">＋ Essen</button>' : ''}
         <button class="btn" id="ctMenu">🖨 Getränkekarte</button>
         ${Auth.can('einrichtung') ? '<button class="btn" id="ctToDrinks">🥤 In Getränkevergabe übernehmen</button>' : ''}
       </div>
-      <input type="search" id="ctSearch" placeholder="🔍 Cocktail oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
+      <input type="search" id="ctSearch" placeholder="🔍 Cocktail, Essen oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
       <div class="chips" id="ctFilter">
-        ${[['all', 'Alle'], ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol']].map(([k, l]) =>
+        ${[['all', 'Alle'], ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol'], ['food', '🍽️ Essen']].map(([k, l]) =>
           `<button class="chip ${ctState.filter === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('')}
       </div>
     </div>
@@ -100,7 +107,8 @@ async function renderCocktails() {
 
   const draw = () => {
     const q = norm(ctState.query);
-    const shown = list.filter(c => (ctState.filter === 'all' || (ctState.filter === 'alc') === !!c.alcoholic)
+    const kind = c => c.food ? 'food' : c.alcoholic ? 'alc' : 'free';
+    const shown = list.filter(c => (ctState.filter === 'all' || ctState.filter === kind(c))
       && (!q || norm(c.name + ' ' + (c.ingredients || []).map(i => i.item).join(' ')).includes(q)));
     document.getElementById('ctGrid').innerHTML = shown.length ? shown.map(c => `
       <button class="ct-card" data-id="${c.id}">
@@ -120,6 +128,7 @@ async function renderCocktails() {
     draw();
   });
   document.getElementById('ctNew')?.addEventListener('click', () => openCocktailForm(null));
+  document.getElementById('ctNewFood')?.addEventListener('click', () => openCocktailForm(null, true));
   document.getElementById('ctMenu').addEventListener('click', () => openCocktailMenu(list));
   document.getElementById('ctToDrinks')?.addEventListener('click', () => openCocktailsToDrinks(list, null));
 }
@@ -141,7 +150,7 @@ async function renderCocktailDetail(id) {
         <div class="ct-hero-img">${ctImage(c)}</div>
         <div class="ct-hero-text">
           <h2>${esc(c.name)}</h2>
-          <div class="ct-meta">${ctBadge(c)}<span class="tag">${CT_GLASSES[c.glass] || 'Glas'}</span></div>
+          <div class="ct-meta">${ctBadge(c)}${c.food ? '' : `<span class="tag">${CT_GLASSES[c.glass] || 'Glas'}</span>`}</div>
           ${c.price ? `<p class="ct-hero-price">${euro(c.price)}</p>` : ''}
           ${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
         </div>
@@ -155,7 +164,7 @@ async function renderCocktailDetail(id) {
         <div>
           <h3 class="sub-title">Zubereitung</h3>
           <ol class="ct-steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
-          ${c.garnish && c.garnish !== 'none' ? `<p class="muted">Deko: ${CT_GARNISH[c.garnish]}</p>` : ''}
+          ${!c.food && c.garnish && c.garnish !== 'none' ? `<p class="muted">Deko: ${CT_GARNISH[c.garnish]}</p>` : ''}
         </div>
       </div>
       <div class="action-row" style="margin-top:16px">
@@ -175,8 +184,9 @@ async function renderCocktailDetail(id) {
 }
 
 // ---------- Anlegen / Bearbeiten ----------
-function openCocktailForm(c) {
+function openCocktailForm(c, asFood) {
   const isNew = !c;
+  const isFood = c ? !!c.food : !!asFood;
   const d = c || { name: '', alcoholic: false, price: 0, glass: 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: 'orange',
     ingredients: [{ amount: '', item: '' }], steps: '', note: '', photo: '' };
   let photo = d.photo || '';
@@ -185,7 +195,7 @@ function openCocktailForm(c) {
     <input class="ing-item" placeholder="Zutat" maxlength="60" value="${esc(i.item || '')}">
     <button type="button" class="btn small danger" data-rm aria-label="Zutat entfernen">✕</button></div>`;
   const modal = openModal(`
-    <div class="modal-head"><div class="grow"><h2>${isNew ? 'Neuer Cocktail' : 'Cocktail bearbeiten'}</h2></div>
+    <div class="modal-head"><div class="grow"><h2>${isFood ? (isNew ? 'Neues Essen' : 'Essen bearbeiten') : (isNew ? 'Neuer Cocktail' : 'Cocktail bearbeiten')}</h2></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <form id="ctForm" class="ev-form">
       <div class="ct-form-top">
@@ -194,11 +204,11 @@ function openCocktailForm(c) {
           <label for="cName">Name</label><input id="cName" required maxlength="60" value="${esc(d.name)}">
           <div class="row">
             <div class="shrink" style="width:130px"><label for="cPrice">Preis in €</label><input id="cPrice" inputmode="decimal" value="${d.price ? priceInput(d.price) : ''}"></div>
-            <div><label class="check" style="margin-top:26px"><input type="checkbox" id="cAlc" ${d.alcoholic ? 'checked' : ''}> enthält Alkohol</label></div>
+            <div ${isFood ? 'hidden' : ''}><label class="check" style="margin-top:26px"><input type="checkbox" id="cAlc" ${d.alcoholic ? 'checked' : ''}> enthält Alkohol</label></div>
           </div>
         </div>
       </div>
-      <div class="row">
+      <div class="row" ${isFood ? 'hidden' : ''}>
         <div><label for="cGlass">Glas</label><select id="cGlass">${Object.entries(CT_GLASSES).map(([k, l]) => `<option value="${k}" ${k === d.glass ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div><label for="cGarnish">Deko</label><select id="cGarnish">${Object.entries(CT_GARNISH).map(([k, l]) => `<option value="${k}" ${k === d.garnish ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div class="shrink"><label>Farbe oben / unten</label>
@@ -222,7 +232,7 @@ function openCocktailForm(c) {
     </form>`);
   modal.classList.add('wide');
   const $ = id => modal.querySelector('#' + id);
-  const current = () => ({ name: $('cName').value || 'Cocktail', glass: $('cGlass').value, garnish: $('cGarnish').value,
+  const current = () => ({ name: $('cName').value || 'Cocktail', food: isFood, glass: $('cGlass').value, garnish: $('cGarnish').value,
     colors: [$('cTop').value, $('cBottom').value], photo });
   const preview = () => { $('ctPreview').innerHTML = ctImage(current()); $('cNoPhoto').hidden = !photo; };
   preview();
@@ -249,7 +259,7 @@ function openCocktailForm(c) {
     if (!name) return err('Bitte einen Namen eingeben.');
     if (!ingredients.length) return err('Bitte mindestens eine Zutat eintragen.');
     const all = await DB.all('cocktail');
-    const rec = await DB.save('cocktail', { ...(c || {}), name, alcoholic: $('cAlc').checked, price: parsePrice($('cPrice').value),
+    const rec = await DB.save('cocktail', { ...(c || {}), name, food: isFood, alcoholic: !isFood && $('cAlc').checked, price: parsePrice($('cPrice').value),
       glass: $('cGlass').value, garnish: $('cGarnish').value, colors: [$('cTop').value, $('cBottom').value],
       ingredients, steps: $('cSteps').value.trim(), note: $('cNote').value.trim(), photo,
       order: c ? c.order : all.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 1 });
@@ -287,7 +297,7 @@ async function openCocktailsToDrinks(list, onlyId) {
     ${events.length ? `
       <label for="tdEvent">Getränke-Event</label>
       <select id="tdEvent">${events.map(e => `<option value="${e.id}" ${e.id === currentEventId() ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
-      <h3 class="sub-title">Cocktails</h3>
+      <h3 class="sub-title">Cocktails &amp; Essen</h3>
       <div class="perm-grid">${list.map(c => `<label class="check"><input type="checkbox" name="ct" value="${c.id}" ${!onlyId || onlyId === c.id ? 'checked' : ''}>
         ${esc(c.name)} <span class="muted">${c.price ? euro(c.price) : 'ohne Preis'}</span></label>`).join('')}</div>
       <p class="muted" style="font-size:14px">Gibt es das Getränk im Event schon, wird nur der Preis aktualisiert.</p>
@@ -325,7 +335,7 @@ function menuHtml(list, prefs) {
         <div class="menu-ing">${esc((c.ingredients || []).map(i => i.item.replace(/\s*\(.*?\)/g, '').replace(/ zum Auffüllen/i, '')).filter(x => !/eiswürfel|crushed ice/i.test(x)).join(' · '))}</div>
       </div>
     </div>`;
-  const free = list.filter(c => !c.alcoholic), alc = list.filter(c => c.alcoholic);
+  const free = list.filter(c => !c.food && !c.alcoholic), alc = list.filter(c => !c.food && c.alcoholic), food = list.filter(c => c.food);
   return `
     <div class="menu-sheet">
       <div class="menu-head">
@@ -335,6 +345,7 @@ function menuHtml(list, prefs) {
       </div>
       ${free.length ? `<h2 class="menu-section">Alkoholfrei</h2><div class="menu-items">${free.map(item).join('')}</div>` : ''}
       ${alc.length ? `<h2 class="menu-section">Mit Alkohol</h2><div class="menu-items">${alc.map(item).join('')}</div>` : ''}
+      ${food.length ? `<h2 class="menu-section">Essen</h2><div class="menu-items">${food.map(item).join('')}</div>` : ''}
       ${alc.length ? '<p class="menu-foot">Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.</p>' : ''}
       <div class="menu-orn">✦</div>
     </div>`;

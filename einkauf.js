@@ -7,7 +7,7 @@
 
 const POPULARITY = [[0.5, 'wenig'], [1, 'normal'], [2, 'sehr beliebt']];
 // Flüssigkeit pro Glas (für „zum Auffüllen“), in Litern – Eis nimmt den Rest ein
-const GLASS_FILL = { highball: 0.25, hurricane: 0.3, tumbler: 0.2, cocktail: 0.12 };
+const GLASS_FILL = { highball: 0.25, hurricane: 0.3, tumbler: 0.2, cocktail: 0.12, tasse: 0.25 };
 const ICE_PER_DRINK = 150; // Gramm Eis pro Cocktail
 
 function partyConfig() {
@@ -124,7 +124,7 @@ function partyCalc(c, cocktails) {
 
 async function renderEinkauf() {
   setTitle('Einkaufsliste Cocktails', '#/cocktails');
-  const cocktails = await loadCocktails();
+  const cocktails = (await loadCocktails()).filter(c => !c.food); // Essen rechnet der Party-Rechner nicht mit
   const c = partyConfig();
   const bay = Auth.can('bayairn') ? await DB.all('bayParticipant') : [];
   view.innerHTML = `

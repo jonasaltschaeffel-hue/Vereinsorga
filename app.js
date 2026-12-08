@@ -11,7 +11,7 @@ const DRINK_PERMS = ['ausgabe', 'einrichtung', 'abrechnung', 'statistik'];
 const MODULES = [
   { id: 'getraenke', href: '#/getraenke', emoji: '🥤', name: 'Getränkevergabe', desc: 'Personen, Getränke, Ausgabe, Abrechnung', perms: DRINK_PERMS, hideable: true },
   { id: 'bayairn', href: '#/bayairn', emoji: '✈️', name: 'BayAirn', desc: 'Teilnehmer, Anmeldung & Konten', perms: ['bayairn'], hideable: true },
-  { id: 'cocktails', href: '#/cocktails', emoji: '🍹', name: 'Cocktails', desc: 'Rezepte & Getränkekarte', perms: ['cocktails', 'cocktails_bearbeiten'], hideable: true },
+  { id: 'cocktails', href: '#/cocktails', emoji: '🍹', name: 'Cocktails', desc: 'Rezepte, Essen & Getränkekarte', perms: ['cocktails', 'cocktails_bearbeiten'], hideable: true },
   { id: 'kalender', href: '#/kalender', emoji: '📅', name: 'Kalender', desc: 'Termine & Veranstaltungen', perms: ['kalender', 'kalender_bearbeiten'], hideable: true },
   { id: 'winterarbeit', href: '#/winterarbeit', emoji: '❄️', name: 'Winterarbeit', desc: 'Aufgaben für Flugzeuge, Fahrzeuge & Infrastruktur', perms: ['winterarbeit', 'winterarbeit_verwalten'], hideable: true },
   { id: 'admin', href: '#/admin', emoji: '🔑', name: 'Admin', desc: 'Benutzer & Rechte', perms: ['admin'] },
