@@ -520,8 +520,8 @@ input[type=color] { width: 44px; height: 42px; padding: 2px; }
   body.printing-menu > *:not(#printArea) { display: none !important; }
   body.printing-menu #printArea { display: block !important; }
   body.printing-menu { background: #fff !important; overflow: visible !important; } /* offenes Fenster sperrt sonst das Scrollen → nur halbe Seite */
-  /* Karte füllt genau ein A4-Blatt (Seitenränder 10 mm) */
-  body.printing-menu .menu-sheet { box-shadow: none; max-width: none; min-height: 276mm; box-sizing: border-box; margin: 0; padding: 14mm 14mm; }
+  /* Karte auf ein A4-Blatt: feste Größe mit Puffer, weil iPad/Drucker oft breitere Ränder nehmen; zu viel Inhalt verkleinert fitMenuToPage() */
+  body.printing-menu .menu-sheet { box-shadow: none; max-width: none; width: 180mm; min-height: 255mm; box-sizing: border-box; margin: 0 auto; padding: 12mm; }
   body.printing-menu .menu-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   body.printing-menu .menu-sheet.one-col .menu-items { grid-template-columns: 1fr; }
 }

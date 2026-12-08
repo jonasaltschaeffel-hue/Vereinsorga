@@ -423,5 +423,20 @@ function openCocktailMenu(list) {
   $('mPrint').addEventListener('click', () => {
     const p = read();
     printNow(menuHtml(list.filter(c => p.ids.includes(c.id)), p));
+    fitMenuToPage();
   });
+}
+
+// Zu lange Karte verkleinern, damit sie auf ein A4-Blatt passt (Maße wie in der Druck-Regel in styles.css)
+function fitMenuToPage() {
+  const area = document.getElementById('printArea');
+  const sheet = area.querySelector('.menu-sheet');
+  area.style.cssText = 'display:block;position:absolute;left:-10000px;top:0';
+  sheet.style.cssText = 'width:180mm;padding:12mm;box-sizing:border-box;max-width:none;min-height:0';
+  const mm = sheet.getBoundingClientRect().height / 3.7795; // px → mm
+  area.style.cssText = '';
+  const z = Math.min(1, 255 / mm);
+  // breiter anlegen und verkleinern: am Ende wieder 180 mm breit und höchstens 255 mm hoch
+  sheet.style.cssText = z < 1 ? `zoom:${z.toFixed(3)};width:${(180 / z).toFixed(1)}mm;min-height:${(255 / z).toFixed(1)}mm` : '';
+  return mm;
 }
