@@ -671,8 +671,6 @@ function waCsv(list) {
 
 // ---------- Druck: Aufgabenliste mit Abhak-Kästchen und Unterschriften ----------
 function printWa(list, objects, subtitle) {
-  let area = document.getElementById('printArea');
-  if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
   const groups = new Map();
   for (const t of list) {
     const g = groups.get(t.objectId) || { o: objects.find(o => o.id === t.objectId) || { name: t.objectName, kind: t.objectKind }, list: [] };
@@ -681,7 +679,7 @@ function printWa(list, objects, subtitle) {
   }
   const sorted = [...groups.values()].sort((a, b) => WA_ORDER.indexOf(a.o.kind) - WA_ORDER.indexOf(b.o.kind) || a.o.name.localeCompare(b.o.name, 'de'));
   const done = list.filter(t => t.status === 'erledigt').length;
-  area.innerHTML = `
+  printNow(`
     <div class="wa-print">
       <h1>Winterarbeit ${esc(waState.season)}${subtitle ? ` – ${esc(subtitle)}` : ''}</h1>
       <p>${done} von ${list.length} Aufgaben erledigt · ${waHours(list.reduce((s, t) => s + (t.status === 'erledigt' ? waTaskHours(t) : 0), 0))} Stunden</p>
@@ -702,10 +700,5 @@ function printWa(list, objects, subtitle) {
         </table>`;
       }).join('')}
       <p class="small">Erstellt am ${new Date().toLocaleDateString('de-DE')} mit Vereinsorga</p>
-    </div>`;
-  document.body.classList.add('printing-menu');
-  const done2 = () => { document.body.classList.remove('printing-menu'); area.innerHTML = ''; window.removeEventListener('afterprint', done2); };
-  window.addEventListener('afterprint', done2);
-  Promise.all([...area.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })))
-    .then(() => setTimeout(() => window.print(), 50));
+    </div>`);
 }

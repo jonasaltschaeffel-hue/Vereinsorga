@@ -253,9 +253,7 @@ async function renderEinkauf() {
 
 // Druckbarer Einkaufszettel mit Abhak-Kästchen (nutzt den Druckbereich der Getränkekarte)
 function printPartyList(c, r) {
-  let area = document.getElementById('printArea');
-  if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
-  area.innerHTML = `
+  printNow(`
     <div class="shop-print">
       <h1>Einkaufsliste Cocktailbar</h1>
       <p>${num(c.kids) + num(c.adults)} Personen (${num(c.kids)} Kinder &amp; Jugendliche, ${num(c.adults)} Erwachsene) ·
@@ -268,9 +266,5 @@ function printPartyList(c, r) {
           <td class="num">${fmtAmount(x.v, x.unit)}</td></tr>`).join('')}</tbody>
       </table>
       <p class="small">Erstellt am ${new Date().toLocaleDateString('de-DE')} mit Vereinsorga · Schätzung aus den Rezepten</p>
-    </div>`;
-  document.body.classList.add('printing-menu');
-  const done = () => { document.body.classList.remove('printing-menu'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
-  window.addEventListener('afterprint', done);
-  setTimeout(() => window.print(), 50);
+    </div>`);
 }

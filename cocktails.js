@@ -324,29 +324,44 @@ async function openCocktailsToDrinks(list, onlyId) {
 }
 
 // ---------- Druckbare Getränkekarte ----------
-const menuPrefs = () => { try { return { title: 'Cocktailkarte', subtitle: '', prices: true, ...JSON.parse(localStorage.getItem('ctMenu') || '{}') }; } catch { return { title: 'Cocktailkarte', subtitle: '', prices: true }; } };
+const MENU_THEMES = { klassisch: 'Klassisch (Creme & Gold)', modern: 'Modern (Weiß & Blau)', lagerfeuer: 'Lagerfeuer (dunkel)', sommer: 'Sommer (Mint & Grün)' };
+const MENU_FONTS = { serif: 'Klassisch (Serifen)', sans: 'Modern (Arial)', hand: 'Verspielt' };
+// Fertige Deko-Bilder: werden in die Ecken und an die Seiten der Karte gesetzt
+const MENU_DECOS = {
+  none: ['Keine', []],
+  winter: ['Winter ❄️', ['❄️', '⛄', '🎄', '☃️', '❄️', '🧣']],
+  sommer: ['Sommer ☀️', ['☀️', '🌴', '🍉', '🏖️', '🌺', '🍋']],
+  lagerfeuer: ['Lagerfeuer 🔥', ['🔥', '⛺', '🌲', '🌙', '🌲', '✨']],
+  party: ['Party 🎉', ['🎉', '🎈', '🎊', '🥳', '🎈', '🎶']],
+  herbst: ['Herbst 🍂', ['🍂', '🎃', '🍁', '🌰', '🍄', '🍂']],
+  flugplatz: ['Flugplatz ✈️', ['✈️', '☁️', '🪂', '🌤️', '☁️', '🛩️']],
+};
+const MENU_DEFAULTS = { title: 'Cocktailkarte', subtitle: '', prices: true, theme: 'klassisch', font: 'serif', deco: 'none', cols: 2, images: true, ingredients: true,
+  secFree: 'Alkoholfrei', secAlc: 'Mit Alkohol', secFood: 'Essen', foot: 'Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.' };
+const menuPrefs = () => { try { return { ...MENU_DEFAULTS, ...JSON.parse(localStorage.getItem('ctMenu') || '{}') }; } catch { return { ...MENU_DEFAULTS }; } };
 
 function menuHtml(list, prefs) {
   const item = c => `
     <div class="menu-item">
-      <div class="menu-thumb">${ctImage(c)}</div>
+      ${prefs.images ? `<div class="menu-thumb">${ctImage(c)}</div>` : ''}
       <div class="menu-text">
         <div class="menu-line"><span class="menu-name">${esc(c.name)}</span>${prefs.prices && c.price ? `<span class="menu-dots"></span><span class="menu-price">${euro(c.price)}</span>` : ''}</div>
-        <div class="menu-ing">${esc((c.ingredients || []).map(i => i.item.replace(/\s*\(.*?\)/g, '').replace(/ zum Auffüllen/i, '')).filter(x => !/eiswürfel|crushed ice/i.test(x)).join(' · '))}</div>
+        ${prefs.ingredients ? `<div class="menu-ing">${esc((c.ingredients || []).map(i => i.item.replace(/\s*\(.*?\)/g, '').replace(/ zum Auffüllen/i, '')).filter(x => !/eiswürfel|crushed ice/i.test(x)).join(' · '))}</div>` : ''}
       </div>
     </div>`;
-  const free = list.filter(c => !c.food && !c.alcoholic), alc = list.filter(c => !c.food && c.alcoholic), food = list.filter(c => c.food);
+  const section = (title, items) => items.length ? `${title ? `<h2 class="menu-section">${esc(title)}</h2>` : ''}<div class="menu-items">${items.map(item).join('')}</div>` : '';
   return `
-    <div class="menu-sheet">
+    <div class="menu-sheet theme-${esc(prefs.theme)} font-${esc(prefs.font)} ${Number(prefs.cols) === 1 ? 'one-col' : ''}">
+      <div class="menu-deco" aria-hidden="true">${(MENU_DECOS[prefs.deco] || MENU_DECOS.none)[1].map(e => `<span>${e}</span>`).join('')}</div>
       <div class="menu-head">
         <div class="menu-orn">✦ ✦ ✦</div>
         <h1>${esc(prefs.title || 'Cocktailkarte')}</h1>
         ${prefs.subtitle ? `<p class="menu-sub">${esc(prefs.subtitle)}</p>` : ''}
       </div>
-      ${free.length ? `<h2 class="menu-section">Alkoholfrei</h2><div class="menu-items">${free.map(item).join('')}</div>` : ''}
-      ${alc.length ? `<h2 class="menu-section">Mit Alkohol</h2><div class="menu-items">${alc.map(item).join('')}</div>` : ''}
-      ${food.length ? `<h2 class="menu-section">Essen</h2><div class="menu-items">${food.map(item).join('')}</div>` : ''}
-      ${alc.length ? '<p class="menu-foot">Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.</p>' : ''}
+      ${section(prefs.secFree, list.filter(c => !c.food && !c.alcoholic))}
+      ${section(prefs.secAlc, list.filter(c => !c.food && c.alcoholic))}
+      ${section(prefs.secFood, list.filter(c => c.food))}
+      ${prefs.foot ? `<p class="menu-foot">${esc(prefs.foot)}</p>` : ''}
       <div class="menu-orn">✦</div>
     </div>`;
 }
@@ -360,18 +375,37 @@ function openCocktailMenu(list) {
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <div class="menu-layout">
       <div class="menu-opts">
+        <h3 class="sub-title" style="margin-top:0">Gestaltung</h3>
+        <label for="mTheme">Design</label>
+        <select id="mTheme">${Object.entries(MENU_THEMES).map(([k, l]) => `<option value="${k}" ${k === prefs.theme ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <label for="mFont">Schrift</label>
+        <select id="mFont">${Object.entries(MENU_FONTS).map(([k, l]) => `<option value="${k}" ${k === prefs.font ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <label for="mDeco">Deko-Bilder</label>
+        <select id="mDeco">${Object.entries(MENU_DECOS).map(([k, [l]]) => `<option value="${k}" ${k === prefs.deco ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <label for="mCols">Spalten</label>
+        <select id="mCols"><option value="2" ${Number(prefs.cols) !== 1 ? 'selected' : ''}>2 Spalten</option><option value="1" ${Number(prefs.cols) === 1 ? 'selected' : ''}>1 Spalte</option></select>
+        <label class="check"><input type="checkbox" id="mImages" ${prefs.images ? 'checked' : ''}> Bilder anzeigen</label>
+        <label class="check"><input type="checkbox" id="mIng" ${prefs.ingredients ? 'checked' : ''}> Zutaten anzeigen</label>
+        <label class="check"><input type="checkbox" id="mPrices" ${prefs.prices ? 'checked' : ''}> Preise anzeigen</label>
+        <h3 class="sub-title">Texte</h3>
         <label for="mTitle">Titel</label><input id="mTitle" maxlength="40" value="${esc(prefs.title)}">
         <label for="mSub">Untertitel (optional)</label><input id="mSub" maxlength="60" value="${esc(prefs.subtitle)}" placeholder="z. B. BayAirn 2026 · Bar am Lagerfeuer">
-        <label class="check"><input type="checkbox" id="mPrices" ${prefs.prices ? 'checked' : ''}> Preise anzeigen</label>
+        <label for="mSecFree">Überschrift alkoholfrei</label><input id="mSecFree" maxlength="40" value="${esc(prefs.secFree)}">
+        <label for="mSecAlc">Überschrift mit Alkohol</label><input id="mSecAlc" maxlength="40" value="${esc(prefs.secAlc)}">
+        <label for="mSecFood">Überschrift Essen</label><input id="mSecFood" maxlength="40" value="${esc(prefs.secFood)}">
+        <label for="mFoot">Text unten (leer = keiner)</label><textarea id="mFoot" rows="2" maxlength="200">${esc(prefs.foot)}</textarea>
+        <button class="btn small" type="button" id="mReset" style="margin-top:8px">Auf Standard zurücksetzen</button>
         <h3 class="sub-title">Auf der Karte</h3>
         ${list.map(c => `<label class="check"><input type="checkbox" name="mc" value="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}
         <p class="muted" style="font-size:13px;margin-top:12px">Tipp: Im Druckdialog „Hintergrundgrafiken“ aktivieren, dann erscheinen auch die Farben.</p>
       </div>
       <div class="menu-preview" id="mPreview"></div>
-    </div>`);
+    </div>`, { onClose: endPrint });
   modal.classList.add('wide', 'fullscreen');
   const $ = id => modal.querySelector('#' + id);
   const read = () => ({ title: $('mTitle').value.trim(), subtitle: $('mSub').value.trim(), prices: $('mPrices').checked,
+    theme: $('mTheme').value, font: $('mFont').value, deco: $('mDeco').value, cols: Number($('mCols').value), images: $('mImages').checked, ingredients: $('mIng').checked,
+    secFree: $('mSecFree').value.trim(), secAlc: $('mSecAlc').value.trim(), secFood: $('mSecFood').value.trim(), foot: $('mFoot').value.trim(),
     ids: [...modal.querySelectorAll('[name=mc]:checked')].map(x => x.value) });
   const draw = () => {
     const p = read();
@@ -381,14 +415,13 @@ function openCocktailMenu(list) {
   draw();
   modal.addEventListener('input', draw);
   modal.addEventListener('change', draw);
+  $('mReset').addEventListener('click', () => {
+    if (!confirm('Gestaltung und Texte der Karte auf Standard zurücksetzen?')) return;
+    localStorage.setItem('ctMenu', JSON.stringify({ ids: read().ids }));
+    openCocktailMenu(list);
+  });
   $('mPrint').addEventListener('click', () => {
     const p = read();
-    let area = document.getElementById('printArea');
-    if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
-    area.innerHTML = menuHtml(list.filter(c => p.ids.includes(c.id)), p);
-    document.body.classList.add('printing-menu');
-    const done = () => { document.body.classList.remove('printing-menu'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(() => window.print(), 50);
+    printNow(menuHtml(list.filter(c => p.ids.includes(c.id)), p));
   });
 }

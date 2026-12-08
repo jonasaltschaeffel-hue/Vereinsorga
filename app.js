@@ -65,6 +65,18 @@ function download(filename, content, mime) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
+// Druckt nur das übergebene HTML (Karte, Listen). Aufgeräumt wird erst beim nächsten Seitenwechsel oder
+// Schließen des Fensters: iPad/Handy melden „afterprint“ schon, bevor wirklich gedruckt wurde.
+function printNow(html) {
+  let area = document.getElementById('printArea');
+  if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
+  area.innerHTML = html;
+  document.body.classList.add('printing-menu');
+  const imgs = [...area.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }));
+  Promise.all(imgs).then(() => setTimeout(() => window.print(), 50));
+}
+const endPrint = () => document.body.classList.remove('printing-menu');
+
 // CSV, das deutsches Excel direkt richtig öffnet (Semikolon, Komma-Dezimalen, BOM).
 function downloadCsv(filename, header, rows) {
   const cell = v => typeof v === 'number'
@@ -1941,7 +1953,7 @@ async function route(opts = {}) {
   const run = ++routeRun;
   const path = location.hash.replace(/^#\/?/, '');
   editing = null;
-  if (!opts.refresh) closeModal();
+  if (!opts.refresh) { closeModal(); endPrint(); }
   document.body.classList.remove('kiosk-mode');
   try {
     if (!Auth.available()) return renderNoCrypto();
