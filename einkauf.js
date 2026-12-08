@@ -13,9 +13,9 @@ const ICE_PER_DRINK = 150; // Gramm Eis pro Cocktail
 function partyConfig() {
   try {
     const c = JSON.parse(localStorage.getItem('partyShop') || 'null');
-    if (c && typeof c === 'object') return { kids: 30, adults: 15, evenings: 1, perKid: 2, perAdult: 3, buffer: 10, cocktails: {}, packs: {}, ...c };
+    if (c && typeof c === 'object') return { kids: 30, adults: 15, evenings: 1, perKid: 2, perAdult: 3, buffer: 10, alcShare: 50, cocktails: {}, packs: {}, ...c };
   } catch { /* Standardwerte */ }
-  return { kids: 30, adults: 15, evenings: 1, perKid: 2, perAdult: 3, buffer: 10, cocktails: {}, packs: {} };
+  return { kids: 30, adults: 15, evenings: 1, perKid: 2, perAdult: 3, buffer: 10, alcShare: 50, cocktails: {}, packs: {} };
 }
 const savePartyConfig = c => localStorage.setItem('partyShop', JSON.stringify(c));
 const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) || n < 0 ? 0 : n; };
@@ -95,12 +95,15 @@ function partyCalc(c, cocktails) {
   const sel = cocktails.filter(x => c.cocktails[x.id]?.on !== false);
   const weight = x => num(c.cocktails[x.id]?.w ?? 1) || 1;
   const free = sel.filter(x => !x.alcoholic);
-  const wAll = sel.reduce((s, x) => s + weight(x), 0);
   const wFree = free.reduce((s, x) => s + weight(x), 0);
+  const wAlc = sel.filter(x => x.alcoholic).reduce((s, x) => s + weight(x), 0);
   const kidDrinks = num(c.kids) * num(c.perKid) * num(c.evenings);
   const adultDrinks = num(c.adults) * num(c.perAdult) * num(c.evenings);
-  const counts = new Map(sel.map(x => [x.id,
-    (!x.alcoholic && wFree ? kidDrinks * weight(x) / wFree : 0) + (wAll ? adultDrinks * weight(x) / wAll : 0)]));
+  // Regler: Anteil mit Alkohol bei Erwachsenen; fehlt eine Sorte, bekommt die andere alles
+  const share = !wAlc ? 0 : !wFree ? 1 : Math.min(100, num(c.alcShare ?? 50)) / 100;
+  const counts = new Map(sel.map(x => [x.id, x.alcoholic
+    ? adultDrinks * share * weight(x) / wAlc
+    : (wFree ? (kidDrinks + adultDrinks * (1 - share)) * weight(x) / wFree : 0)]));
   const buffer = 1 + num(c.buffer) / 100;
   const need = new Map();
   for (const x of sel) {
@@ -137,9 +140,12 @@ async function renderEinkauf() {
         <div><label for="pPerKid">Cocktails pro Kind &amp; Abend</label><input id="pPerKid" name="perKid" type="number" min="0" step="0.5" inputmode="decimal" value="${c.perKid}"></div>
         <div><label for="pPerAdult">Cocktails pro Erwachsenem &amp; Abend</label><input id="pPerAdult" name="perAdult" type="number" min="0" step="0.5" inputmode="decimal" value="${c.perAdult}"></div>
         <div><label for="pBuffer">Puffer in %</label><input id="pBuffer" name="buffer" type="number" min="0" max="100" step="5" inputmode="numeric" value="${c.buffer}"></div>
+        <div class="alc-slider"><label for="pAlc">Erwachsene: <strong id="pAlcVal"></strong></label>
+          <input id="pAlc" name="alcShare" type="range" min="0" max="100" step="5" value="${num(c.alcShare)}"></div>
       </form>
       ${bay.length ? `<button class="btn small" id="pFromBay" style="margin-top:12px">✈️ Aus BayAirn übernehmen (${bay.length} Teilnehmer)</button>` : ''}
-      <p class="muted" style="font-size:13px;margin:10px 0 0">Kinder &amp; Jugendliche zählen nur bei alkoholfreien Cocktails.</p>
+      <p class="muted" style="font-size:13px;margin:10px 0 0">Kinder &amp; Jugendliche zählen nur bei alkoholfreien Cocktails.
+      Der Regler teilt nur die Cocktails der Erwachsenen auf; innerhalb jeder Sorte zählt die Beliebtheit.</p>
     </div>
     <div class="card">
       <h2>Welche Cocktails gibt es?</h2>
@@ -166,6 +172,7 @@ async function renderEinkauf() {
 
   const draw = () => {
     const r = partyCalc(c, cocktails);
+    document.getElementById('pAlcVal').textContent = `${num(c.alcShare)} % mit Alkohol · ${100 - num(c.alcShare)} % alkoholfrei`;
     view.querySelectorAll('#partyCocktails li').forEach(li => {
       const n = r.counts.get(li.dataset.id);
       li.querySelector('[data-count]').textContent = n ? `≈ ${Math.round(n)} Stück` : '';
@@ -178,7 +185,7 @@ async function renderEinkauf() {
         <button class="btn small" id="pCsv">⬇ Excel</button>
       </div>
       <p class="muted" style="margin:0 0 10px">${people} Personen · ${num(c.evenings)} ${num(c.evenings) === 1 ? 'Abend' : 'Abende'} ·
-        ≈ ${Math.round(r.totalDrinks)} Cocktails · ${num(c.buffer)} % Puffer</p>
+        ≈ ${Math.round(r.totalDrinks)} Cocktails · ${num(c.buffer)} % Puffer · Erwachsene ${num(c.alcShare)} % mit Alkohol</p>
       ${r.kidsWithoutFree ? '<p class="form-error" style="margin:0 0 10px">Für Kinder &amp; Jugendliche ist kein alkoholfreier Cocktail ausgewählt – sie sind nicht eingerechnet.</p>' : ''}
       ${r.rows.length ? `
         <div class="table-wrap"><table>
@@ -252,7 +259,8 @@ function printPartyList(c, r) {
     <div class="shop-print">
       <h1>Einkaufsliste Cocktailbar</h1>
       <p>${num(c.kids) + num(c.adults)} Personen (${num(c.kids)} Kinder &amp; Jugendliche, ${num(c.adults)} Erwachsene) ·
-        ${num(c.evenings)} ${num(c.evenings) === 1 ? 'Abend' : 'Abende'} · ≈ ${Math.round(r.totalDrinks)} Cocktails · ${num(c.buffer)} % Puffer</p>
+        ${num(c.evenings)} ${num(c.evenings) === 1 ? 'Abend' : 'Abende'} · ≈ ${Math.round(r.totalDrinks)} Cocktails · ${num(c.buffer)} % Puffer
+        · Erwachsene ${num(c.alcShare)} % mit Alkohol</p>
       <p>Cocktails: ${r.sel.map(x => `${esc(x.name)} (≈ ${Math.round(r.counts.get(x.id))})`).join(', ')}</p>
       <table>
         <thead><tr><th></th><th>Anzahl</th><th>Gebinde</th><th>Zutat</th><th class="num">Menge</th></tr></thead>

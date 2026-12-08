@@ -441,6 +441,8 @@ input[type=color] { width: 44px; height: 42px; padding: 2px; }
 
 /* Einkaufsrechner */
 .shop-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.alc-slider { grid-column: 1 / -1; }
+.alc-slider input { padding: 0; accent-color: var(--primary); }
 .shop-settings summary { cursor: pointer; font-weight: 600; }
 .party-list li { gap: 10px; }
 .party-list input[type=checkbox] { width: 22px; height: 22px; flex: none; }
