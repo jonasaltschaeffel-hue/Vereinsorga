@@ -42,12 +42,13 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: Arial, Helvetica, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-size: 17px;
   -webkit-tap-highlight-color: transparent;
 }
+button, input, select, textarea { font-family: inherit; } /* Formularfelder übernehmen sonst die Systemschrift */
 .topbar {
   position: sticky; top: 0; z-index: 5;
   display: flex; align-items: center; gap: 10px;
@@ -581,21 +582,21 @@ body.kiosk-mode main { max-width: 1400px; padding-top: calc(12px + env(safe-area
 .kiosk-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .kiosk-head h1 { font-size: 21px; margin: 0; flex: 1; }
 .panes { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 14px; }
-@media (min-width: 900px) {
-  .panes { grid-template-columns: 1fr 1fr; }
-  .pane-persons .person-grid { max-height: calc(100vh - 230px); overflow-y: auto; align-content: start; }
-}
-@media (max-width: 899px) {
-  .kiosk:not(.has-person) .pane-drinks { display: none; }
-  .kiosk.has-person .pane-persons { display: none; }
-}
-.person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+/* Zwei Schritte: erst Person wählen (ganzer Bildschirm), dann Getränke */
+.kiosk:not(.has-person) .pane-drinks { display: none; }
+.kiosk.has-person .pane-persons { display: none; }
+.person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
 .person-btn {
-  min-height: 60px; padding: 10px 12px; border-radius: 12px; text-align: left; cursor: pointer;
-  border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 17px;
+  min-height: 84px; padding: 12px 14px; border-radius: 14px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 20px; font-weight: 600;
   touch-action: manipulation;
 }
-.person-btn small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.person-btn small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; margin-top: 4px; }
+.person-btn:active { transform: scale(.97); }
+/* Letzte Ausgaben: nur eine kleine, aufklappbare Zeile */
+.kiosk-recent { font-size: 14px; color: var(--muted); margin-top: 8px; }
+.kiosk-recent summary { cursor: pointer; padding: 6px 0; }
+.kiosk-recent .list li { font-size: 14px; padding: 6px 0; }
 .person-btn.selected { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 .person-btn.selected small { color: inherit; opacity: .85; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }

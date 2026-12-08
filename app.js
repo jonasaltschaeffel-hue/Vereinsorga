@@ -873,7 +873,7 @@ async function renderAusgabe() {
           <div class="card cart" id="kCart"></div>
         </section>
       </div>
-      <div class="card" id="kRecent"></div>
+      <details class="kiosk-recent" id="kRecent"></details>
     </div>
   `;
 
@@ -949,7 +949,8 @@ async function renderAusgabe() {
       m.set(k, b);
     }
     const recent = [...m.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
-    $('kRecent').innerHTML = `<h2>Letzte Ausgaben</h2>` + (recent.length ? `<ul class="list">${recent.map(b => `
+    const last = recent[0];
+    $('kRecent').innerHTML = `<summary>🕘 Letzte Ausgaben${last ? ` · zuletzt ${time(last.at)} ${esc(last.person)}` : ''}</summary>` + (recent.length ? `<ul class="list">${recent.map(b => `
       <li>
         <span class="muted">${time(b.at)}</span>
         <span class="grow"><strong>${esc(b.person)}</strong> – ${b.items.map(e => `${e.qty}× ${esc(e.drinkName)}`).join(', ')}</span>
@@ -964,7 +965,7 @@ async function renderAusgabe() {
       }
       if (!confirm(`Ausgabe an ${b.person} (${time(b.at)}, ${euro(b.sum)}) rückgängig machen?`)) return;
       for (const e of b.items) await DB.remove(e);
-      entries = await DB.all('drinkEntry');
+      entries = (await loadDrinkData()).entries;
       toast('Ausgabe rückgängig gemacht');
       drawRecent();
       drawSelected();
@@ -1027,7 +1028,7 @@ async function renderAusgabe() {
           drinkId: d.id, drinkName: d.name, price: d.price || 0, qty,
         });
       }
-      entries = await DB.all('drinkEntry');
+      entries = (await loadDrinkData()).entries;
       toast(`✓ ${n} ${n === 1 ? 'Getränk' : 'Getränke'} für ${p.name} gebucht`);
       drawRecent();
       drawSelected();
