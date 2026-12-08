@@ -509,7 +509,7 @@ input[type=color] { width: 44px; height: 42px; padding: 2px; }
 .menu-thumb .ct-photo { border-radius: 50%; }
 .menu-text { flex: 1; min-width: 0; }
 .menu-line { display: flex; align-items: baseline; gap: 6px; }
-.menu-name { font-size: 19px; font-weight: 700; overflow-wrap: anywhere; }
+.menu-name { font-size: 19px; font-weight: 700; } /* nie mitten im Wort trennen: zuerst schrumpft die Pünktchenlinie */
 .menu-dots { flex: 1; border-bottom: 2px dotted var(--dots); transform: translateY(-4px); min-width: 12px; }
 .menu-price { font-size: 17px; font-weight: 700; white-space: nowrap; }
 .menu-ing { font-size: 13px; font-style: italic; color: var(--soft); margin-top: 2px; }
