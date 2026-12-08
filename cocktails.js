@@ -432,11 +432,18 @@ function fitMenuToPage() {
   const area = document.getElementById('printArea');
   const sheet = area.querySelector('.menu-sheet');
   area.style.cssText = 'display:block;position:absolute;left:-10000px;top:0';
-  sheet.style.cssText = 'width:180mm;padding:12mm;box-sizing:border-box;max-width:none;min-height:0';
-  const mm = sheet.getBoundingClientRect().height / 3.7795; // px → mm
+  // Höhe in mm, wenn die Karte w mm breit angelegt wird
+  const heightAt = w => { sheet.style.cssText = `width:${w}mm;padding:12mm;box-sizing:border-box;max-width:none`; return sheet.getBoundingClientRect().height / 3.7795; };
+  // Zu hoch? Breiter anlegen und verkleinern, bis sie bei 180 mm Breite höchstens 255 mm hoch ist.
+  // Breiter = kürzer, darum in ein paar Schritten nachrechnen, damit das Blatt gut gefüllt wird.
+  let z = 1;
+  for (let i = 0; i < 15; i++) {
+    const next = Math.sqrt(z * Math.min(1, 255 / heightAt(180 / z))); // gedämpft, sonst springt es hin und her
+    if (Math.abs(next - z) < 0.001) break;
+    z = next;
+  }
+  if (heightAt(180 / z) * z > 255.5) z *= 255 / (heightAt(180 / z) * z); // Sicherheitsnetz: nie über 255 mm
   area.style.cssText = '';
-  const z = Math.min(1, 255 / mm);
-  // breiter anlegen und verkleinern: am Ende wieder 180 mm breit und höchstens 255 mm hoch
-  sheet.style.cssText = z < 1 ? `zoom:${z.toFixed(3)};width:${(180 / z).toFixed(1)}mm;min-height:${(255 / z).toFixed(1)}mm` : '';
-  return mm;
+  sheet.style.cssText = z < 1 ? `zoom:${z.toFixed(3)};width:${(180 / z).toFixed(1)}mm` : '';
+  return z;
 }
