@@ -869,7 +869,10 @@ async function renderAusgabe() {
       </div>
       <div class="panes">
         <section class="pane pane-persons">
-          <input id="kSearch" type="search" placeholder="🔍 Name suchen …" autocomplete="off">
+          <div class="kiosk-search">
+            <input id="kSearch" type="search" placeholder="🔍 Name suchen …" autocomplete="off">
+            <button class="btn" id="kAddPerson">＋ Person</button>
+          </div>
           ${groups.length ? `<div class="chips" id="kGroups">
             <button class="chip active" data-g="">Alle</button>
             ${groups.map(g => `<button class="chip" data-g="${esc(g)}">${esc(g)}</button>`).join('')}
@@ -899,7 +902,43 @@ async function renderAusgabe() {
     $('kPersons').innerHTML = list.length ? list.map(p => `
       <button class="person-btn ${kiosk.person?.id === p.id ? 'selected' : ''}" data-id="${p.id}">
         ${esc(p.name)}${p.group ? `<small>${esc(p.group)}</small>` : ''}
-      </button>`).join('') : '<p class="muted">Niemand gefunden.</p>';
+      </button>`).join('') : `<div style="grid-column:1/-1"><p class="muted">Niemand gefunden.</p>
+        ${kiosk.search.trim() ? `<button class="btn primary big" data-add>＋ „${esc(kiosk.search.trim())}“ als neue Person hinzufügen</button>` : ''}</div>`;
+  }
+
+  // Person kurzfristig während der Ausgabe anlegen – danach direkt ausgewählt
+  function addPerson(name) {
+    const modal = openModal(`
+      <div class="modal-head"><div class="grow"><h2>Neue Person</h2><div class="muted">${esc(drinkEv.name)}</div></div>
+        <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
+      <form id="kAddForm" class="ev-form">
+        <label for="kpName">Name</label><input id="kpName" required maxlength="60" value="${esc(name || '')}" autocomplete="off">
+        <label for="kpGroup">Gruppe (optional)</label><input id="kpGroup" maxlength="60" list="kpGroups" value="${esc(kiosk.group)}" autocomplete="off">
+        <datalist id="kpGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+        <p class="form-error" hidden></p>
+        <div class="modal-actions"><span class="grow"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn primary" type="submit">Anlegen &amp; auswählen</button></div>
+      </form>`);
+    const n = modal.querySelector('#kpName');
+    n.focus(); n.select();
+    modal.querySelector('#kAddForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const pName = n.value.trim().replace(/\s+/g, ' ');
+      const group = modal.querySelector('#kpGroup').value.trim();
+      if (!pName) { const e = modal.querySelector('.form-error'); e.textContent = 'Bitte einen Namen eingeben.'; e.hidden = false; return; }
+      let p = persons.find(x => norm(x.name) === norm(pName) && norm(x.group) === norm(group));
+      if (!p) {
+        p = await DB.save('person', { name: pName, group, eventId: eventIdForSave() });
+        persons.push(p);
+        persons.sort(byName);
+        toast(`${pName} angelegt`);
+      }
+      closeModal();
+      kiosk.search = '';
+      $('kSearch').value = '';
+      selectPerson(p);
+    });
   }
 
   function drawSelected() {
@@ -995,9 +1034,11 @@ async function renderAusgabe() {
   }
 
   $('kPersons').addEventListener('click', ev => {
+    if (ev.target.closest('[data-add]')) return addPerson(kiosk.search.trim());
     const btn = ev.target.closest('.person-btn');
     if (btn) selectPerson(persons.find(p => p.id === btn.dataset.id));
   });
+  $('kAddPerson').addEventListener('click', () => addPerson(kiosk.search.trim()));
   $('kSearch').addEventListener('input', ev => { kiosk.search = ev.target.value; drawPersons(); });
   $('kGroups')?.addEventListener('click', ev => {
     const chip = ev.target.closest('.chip');

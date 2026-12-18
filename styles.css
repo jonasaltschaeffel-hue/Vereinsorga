@@ -604,6 +604,9 @@ body.kiosk-mode .topbar { display: none; }
 body.kiosk-mode main { max-width: 1400px; padding-top: calc(12px + env(safe-area-inset-top)); }
 .kiosk-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .kiosk-head h1 { font-size: 21px; margin: 0; flex: 1; }
+.kiosk-search { display: flex; gap: 8px; }
+.kiosk-search input { flex: 1; min-width: 0; }
+.kiosk-search .btn { white-space: nowrap; }
 .panes { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 14px; }
 /* Zwei Schritte: erst Person wählen (ganzer Bildschirm), dann Getränke */
 .kiosk:not(.has-person) .pane-drinks { display: none; }
