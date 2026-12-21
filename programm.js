@@ -1,7 +1,7 @@
 // BayAirn-Programm: Stationen am Flugplatz, Personen per Ziehen verteilen, Wünsche und automatische Einzelpläne.
 // Alles liegt in einem Datentyp (bayProgram), damit der Abgleich nur eine Sammlung zusätzlich abfragt:
 //   kind 'station' {name, area, capacity, note}
-//   kind 'day'     {id: 'tag-<Datum>', date, slots: [{id}]}   Runden eines Tages der Reihe nach, bewusst ohne Uhrzeit
+//   kind 'day'     {id: 'tag-<Datum>', date, slots: [{id, from, to}]}   Runden eines Tages der Reihe nach; Uhrzeiten sind freiwillig
 //   kind 'plan'    {id: 'plan-<Datum>-<Teilnehmer>', date, person, items: {<Runde>: {st, pl, fix}}}
 //                  st = Station, pl = Flugzeug (nur beim Fliegen), fix = von Hand gesetzt
 // Wünsche stehen beim Teilnehmer: bayParticipant.wishes = [Station, …], der wichtigste zuerst.
@@ -22,21 +22,23 @@ const pg = { day: '', slot: '', pick: '', query: '' };
 const planeSeats = p => p.perRound || 2;
 // Einsitzer dürfen nur die zugewiesenen Piloten fliegen
 const mayFly = (person, plane) => !!plane.twoSeat || plane.pilots.some(n => norm(n) === norm(person.name));
-const pgPersonal = p => p.wishes?.length || !p.func || p.func === 'Teilnehmer'; // Betreuer, Küche … plant die Automatik nur mit Wünschen ein
+const pgPersonal = p => p.wishes?.length || (p.func || 'Teilnehmer').startsWith('Teilnehmer'); // Orga, Helfer … plant die Automatik nur mit Wünschen ein
 const flightsOf = (p, starts) => starts.filter(f => norm(f.pilot) === norm(p.name) || norm(f.copilot) === norm(p.name));
 
 async function loadPg(date) {
-  const [people, planes, starts, recs] = await Promise.all([
-    DB.all('bayParticipant'), DB.all('bayPlane'), DB.all('bayStart'), DB.all('bayProgram', { includeDeleted: true })]);
+  const [people, planes, starts, duties, recs] = await Promise.all([
+    DB.all('bayParticipant'), DB.all('bayPlane'), DB.all('bayStart'), DB.all('bayDuty'), DB.all('bayProgram', { includeDeleted: true })]);
   people.sort(byName);
+  duties.sort(byDuty);
   const own = new Map(recs.filter(r => r.kind === 'station').map(r => [r.id, r]));
   const stations = [...PG_STATIONS.map(s => own.get(s.id) || s), ...[...own.values()].filter(r => !PG_STATIONS.some(s => s.id === r.id)).sort(byName)]
     .filter(s => !s.deleted);
   const days = recs.filter(r => r.kind === 'day' && !r.deleted && r.slots.length).sort((a, b) => a.date.localeCompare(b.date));
   // Ein neuer Tag übernimmt die Runden des letzten eingerichteten Tages davor
-  const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id }, i) => ({ id, name: `Runde ${i + 1}` }));
+  const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id, from = '', to = '' }, i) =>
+    ({ id, from, to, name: `Runde ${i + 1}`, label: `Runde ${i + 1}${from && ` · ${from}–${to}`}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
-  const ctx = { date, people, planes: flying, starts, stations, days, slotsOf, slots: slotsOf(date), plans: recs.filter(r => r.kind === 'plan' && !r.deleted) };
+  const ctx = { date, people, planes: flying, starts, duties, stations, days, slotsOf, slots: slotsOf(date), plans: recs.filter(r => r.kind === 'plan' && !r.deleted) };
   // Einträge zu gelöschten Runden, Stationen oder Flugzeugen zählen nicht mehr
   ctx.itemsOf = (pid, d = date) => {
     const items = ctx.plans.find(x => x.date === d && x.person === pid)?.items || {}, ok = {};
@@ -46,6 +48,8 @@ async function loadPg(date) {
     }
     return ok;
   };
+  // Dienst, der die Person in dieser Runde sperrt; ohne Uhrzeit der Runde lässt sich das nicht sagen
+  ctx.busy = (pid, slot) => slot.from ? dutyAt(duties, pid, { date, from: slot.from, to: slot.to }) : undefined;
   return ctx;
 }
 
@@ -54,9 +58,10 @@ const openSlots = (ctx, from) => ctx.date < dayKey(new Date()) ? [] : ctx.slots.
 
 // ---------- Planer ----------
 // people: [{id, name, wishes}], kept: Map id → schon belegte Runden, history: Map id → {Station: wie oft an anderen Tagen}
+// blocked: Map id → Menge der Runden, in denen die Person Dienst hat
 // 1. Wünsche der Reihe nach erfüllen, 2. Lücken füllen. Mehrere Anläufe mit gemischter Reihenfolge, der beste gewinnt.
 // Fliegen gibt es nur auf Wunsch.
-function planProgram({ people, slots, stations, planes, kept, history, tries = 60 }) {
+function planProgram({ people, slots, stations, planes, kept, history, blocked = new Map(), tries = 60 }) {
   const past = (p, st) => history.get(p.id)?.[st] || 0;
   let best = null;
   for (let n = 0; n < tries; n++) {
@@ -66,6 +71,7 @@ function planProgram({ people, slots, stations, planes, kept, history, tries = 6
     kept.forEach((own, id) => Object.entries(own).forEach(([slot, it]) => book(id, slot, it)));
     // freier Platz an einer Station: {it, free} oder null
     const seat = (p, slot, st) => {
+      if (blocked.get(p.id)?.has(slot)) return null;
       if (st.id !== PG_FLY) {
         const free = st.capacity - (used.get(`${slot}|${st.id}`) || 0);
         return free > 0 ? { it: { st: st.id, pl: '', fix: false }, free } : null;
@@ -121,7 +127,7 @@ console.assert((() => {
 
 // Pläne speichern (nur geänderte) und dabei die Runden des Tages festhalten
 async function savePlans(ctx, changes) {
-  if (!ctx.days.some(d => d.date === ctx.date)) await DB.save('bayProgram', { id: `tag-${ctx.date}`, kind: 'day', date: ctx.date, slots: ctx.slots });
+  if (!ctx.days.some(d => d.date === ctx.date)) await DB.save('bayProgram', { id: `tag-${ctx.date}`, kind: 'day', date: ctx.date, slots: ctx.slots.map(({ id, from, to }) => ({ id, from, to })) });
   for (const [person, items] of changes) {
     const old = ctx.plans.find(x => x.date === ctx.date && x.person === person);
     if (JSON.stringify(old?.items || {}) === JSON.stringify(items)) continue;
@@ -135,8 +141,9 @@ async function autoPlan(ctx) {
   const people = ctx.people.filter(pgPersonal).map(p => ({ ...p, wishes: p.wishes || [] }));
   if (!people.length) return toast('Es gibt noch keine Teilnehmer');
   const auto = new Set(people.map(p => p.id));
+  const blocked = new Map(ctx.people.map(p => [p.id, new Set(slots.filter(s => ctx.busy(p.id, s)).map(s => s.id))])); // Dienst geht vor
   const kept = new Map(ctx.people.map(p => [p.id, Object.fromEntries(Object.entries(ctx.itemsOf(p.id))
-    .filter(([slot, it]) => it.fix || !open.has(slot) || !auto.has(p.id)))]));
+    .filter(([slot, it]) => !blocked.get(p.id).has(slot) && (it.fix || !open.has(slot) || !auto.has(p.id))))]));
   // Was jemand an anderen Tagen schon hatte; beim Fliegen zählen auch die Starts aus der Startliste
   const history = new Map(people.map(p => {
     const h = {};
@@ -144,8 +151,8 @@ async function autoPlan(ctx) {
     h[PG_FLY] = Math.max(h[PG_FLY] || 0, flightsOf(p, ctx.starts).filter(f => f.start && f.date !== ctx.date).length);
     return [p.id, h];
   }));
-  const res = planProgram({ people, slots, stations: ctx.stations, planes: ctx.planes, kept, history });
-  await savePlans(ctx, res.items);
+  const res = planProgram({ people, slots, stations: ctx.stations, planes: ctx.planes, kept, history, blocked });
+  await savePlans(ctx, new Map([...kept, ...res.items]));
   toast(res.wishes ? `Programm erstellt: ${res.met} von ${res.wishes} Wünschen erfüllt` : 'Programm erstellt – noch ohne Wünsche');
 }
 
@@ -163,33 +170,36 @@ async function renderProgramm() {
   if (!ctx.slots.some(s => s.id === pg.slot)) pg.slot = ctx.slots[0].id;
   if (!ctx.people.some(p => p.id === pg.pick)) pg.pick = '';
   const items = new Map(ctx.people.map(p => [p.id, ctx.itemsOf(p.id)]));
-  const here = p => items.get(p.id)[pg.slot];
+  const here = p => items.get(p.id)[pg.slot], slot = ctx.slots.find(s => s.id === pg.slot);
+  const dutyText = d => `${dutyTitle(d)}, ${d.from}–${d.to}`;
   const at = (st, pl = '') => ctx.people.filter(p => here(p)?.st === st && (here(p).pl || '') === pl);
   const chip = p => {
-    const band = bayBand(p.age), it = here(p);
+    const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot);
+    const today = slot.from ? [] : ctx.duties.filter(d => d.date === pg.day && d.people?.includes(p.id));
     return `<button class="pg-chip ${pg.pick === p.id ? 'picked' : ''}" data-p="${p.id}" aria-pressed="${pg.pick === p.id}">
-      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}</button>`;
+      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}</button>`;
   };
   const zone = (st, pl, list, empty) => `<div class="pg-zone" data-st="${st}" data-pl="${pl}">${list.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>`;
   const count = (n, cap) => `<span class="num ${n > cap ? 'pg-over' : 'muted'}">${n} / ${cap}</span>`;
   const todays = ctx.starts.filter(f => f.date === pg.day && f.start).length;
-  const pool = ctx.people.filter(p => !here(p));
+  const serving = ctx.people.filter(p => !here(p) && ctx.busy(p.id, slot)), pool = ctx.people.filter(p => !here(p) && !serving.includes(p));
   const picked = ctx.people.find(p => p.id === pg.pick);
 
   view.innerHTML = `${pgTabs('')}
     <div class="card">
       <div class="row">${pgDayInput()}
-        <button class="btn primary shrink" id="pgAuto">✨ ${pg.slot === ctx.slots[0].id ? 'Automatisch planen' : `Ab ${ctx.slots.find(s => s.id === pg.slot).name} neu planen`}</button>
+        <button class="btn primary shrink" id="pgAuto">✨ ${pg.slot === ctx.slots[0].id ? 'Automatisch planen' : `Ab ${slot.name} neu planen`}</button>
         <button class="btn shrink" id="pgSlots">🔁 Runden</button>
         <button class="btn shrink" id="pgPrint">🖨 Pläne drucken</button>
         <button class="btn danger shrink" id="pgClear">Tag leeren</button>
       </div>
-      <div class="chips" role="group" aria-label="Runde">${ctx.slots.map(s => `<button class="chip ${s.id === pg.slot ? 'active' : ''}" data-slot="${s.id}">${s.name}</button>`).join('')}</div>
+      <div class="chips" role="group" aria-label="Runde">${ctx.slots.map(s => `<button class="chip ${s.id === pg.slot ? 'active' : ''}" data-slot="${s.id}">${s.label}</button>`).join('')}</div>
       <p class="muted" style="margin:10px 0 0">Person auf eine Station ziehen (am Handy kurz gedrückt halten) – oder erst die Person, dann die Station antippen.
-        📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch.</p>
+        📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch, 🕘 ein Dienst an diesem Tag.</p>
     </div>
     ${ctx.people.length ? `<div id="pgBoard">
-      <div class="card"><div class="card-head"><h2>Noch frei (${pool.length})</h2></div>${zone('', '', pool, 'Alle sind verteilt.')}</div>
+      <div class="card"><div class="card-head"><h2>Noch frei (${pool.length})</h2></div>${zone('', '', pool, 'Alle sind verteilt.')}
+        ${serving.length ? `<p class="muted" style="margin:10px 0 0">⛔ Im Dienst: ${serving.map(p => `${esc(p.name)} (${esc(dutyText(ctx.busy(p.id, slot)))})`).join(' · ')}</p>` : ''}</div>
       <div class="pg-grid">${ctx.stations.map(st => st.id === PG_FLY ? `
         <div class="card pg-fly"><div class="card-head"><h2>🛫 ${esc(st.name)}</h2><a class="muted" href="#/bayairn/startliste">${todays} ${todays === 1 ? 'Start' : 'Starts'} geflogen</a></div>
           ${ctx.planes.map(pl => { const list = at(st.id, pl.id); return `<h3 class="sub-title">${esc(planeName(pl))} ${count(list.length, planeSeats(pl))}</h3>
@@ -219,6 +229,8 @@ async function renderProgramm() {
     const p = ctx.people.find(x => x.id === pid), { st, pl } = z.dataset, now = here(p);
     pg.pick = '';
     if (!pg.slot || (now?.st || '') === st && (now?.pl || '') === pl) return renderProgramm();
+    const duty = st && ctx.busy(pid, slot);
+    if (duty) { toast(`${p.name} hat in dieser Zeit Dienst (${dutyText(duty)})`); return renderProgramm(); }
     const plane = ctx.planes.find(x => x.id === pl);
     if (plane && !mayFly(p, plane) && !confirm(`${planeName(plane)} ist ein Einsitzer und ${p.name} ist kein zugewiesener Pilot. Trotzdem einteilen?`)) return renderProgramm();
     const next = { ...items.get(pid) };
@@ -296,13 +308,28 @@ function openSlotsEditor(ctx) {
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>Runden</h2><span class="muted">${dayLabel(ctx.date)}</span></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
-    <p class="muted">In jeder Runde ist eine Person an einer Station. Feste Uhrzeiten gibt es nicht. Neue Tage übernehmen die Anzahl.</p>
-    <form id="rdForm" class="ev-form"><label for="rdCount">Anzahl Runden</label><input id="rdCount" type="number" min="1" max="20" required inputmode="numeric" value="${ctx.slots.length}">
+    <p class="muted">In jeder Runde ist eine Person an einer Station. Uhrzeiten sind freiwillig. Nur bei Runden mit Uhrzeit weiß die App, wer gerade Dienst hat, und lässt diese Leute aus. Neue Tage übernehmen die Runden.</p>
+    <form id="rdForm" class="ev-form"><div id="rdList"></div>
+      <button class="btn" type="button" id="rdAdd">＋ Runde</button>
+      <p class="form-error" hidden></p>
       <div class="modal-actions"><span class="grow"></span><button class="btn" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">Speichern</button></div>
     </form>`);
+  const slots = ctx.slots.map(({ id, from, to }) => ({ id, from, to })), list = modal.querySelector('#rdList');
+  const draw = () => { list.innerHTML = slots.map((s, i) => `<div class="row pg-round" data-i="${i}"><strong class="shrink">${i + 1}.</strong>
+    <input type="time" data-k="from" value="${s.from}" aria-label="Beginn Runde ${i + 1}, freiwillig"><input type="time" data-k="to" value="${s.to}" aria-label="Ende Runde ${i + 1}, freiwillig">
+    <button class="btn small shrink" type="button" aria-label="Runde ${i + 1} entfernen" ${slots.length > 1 ? '' : 'disabled'}>✕</button></div>`).join(''); };
+  draw();
+  const row = ev => +ev.target.closest('.row').dataset.i;
+  list.addEventListener('input', ev => { slots[row(ev)][ev.target.dataset.k] = ev.target.value; });
+  list.addEventListener('click', ev => { if (ev.target.closest('button')) { slots.splice(row(ev), 1); draw(); } });
+  modal.querySelector('#rdAdd').addEventListener('click', () => { slots.push({ id: DB.uuid(), from: '', to: '' }); draw(); });
   modal.querySelector('#rdForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const slots = Array.from({ length: Number(modal.querySelector('#rdCount').value) }, (_, i) => ({ id: ctx.slots[i]?.id || DB.uuid() }));
+    const timed = slots.filter(s => s.from || s.to), e = modal.querySelector('.form-error');
+    e.textContent = timed.some(s => !s.from || !s.to) ? 'Bitte Beginn und Ende eintragen oder beides leer lassen.'
+      : timed.some((s, i) => s.to <= s.from || (i && s.from < timed[i - 1].to)) ? 'Runden müssen vorwärts laufen und dürfen sich nicht überschneiden.' : '';
+    e.hidden = !e.textContent;
+    if (e.textContent) return;
     await DB.save('bayProgram', { ...(ctx.days.find(d => d.date === ctx.date) || {}), id: `tag-${ctx.date}`, kind: 'day', date: ctx.date, slots });
     closeModal();
     renderProgramm();
@@ -351,16 +378,18 @@ async function renderProgrammPersonen() {
   document.getElementById('pgAll').addEventListener('click', () => printPlans(ctx, ctx.people, planDays(ctx)));
 }
 
-const planDays = ctx => [...new Set([...ctx.plans.map(p => p.date), ...ctx.starts.map(f => f.date)])].sort();
-// Ein Tag einer Person: erst die geplanten Runden, dann die wirklich geflogenen Starts nach Uhrzeit
+const planDays = ctx => [...new Set([...ctx.plans.map(p => p.date), ...ctx.starts.map(f => f.date), ...ctx.duties.map(d => d.date).filter(Boolean)])].sort();
+// Ein Tag einer Person: erst die Runden ohne Uhrzeit, dann Runden, Dienste und wirklich geflogene Starts nach Uhrzeit
 function dayLines(ctx, p, date) {
   const items = ctx.itemsOf(p.id, date);
   const lines = ctx.slotsOf(date).filter(s => items[s.id]).map(s => {
     const it = items[s.id], st = ctx.stations.find(x => x.id === it.st), pl = ctx.planes.find(x => x.id === it.pl);
-    return { from: '', when: s.name, what: st.name + (pl ? ` mit ${planeName(pl)}` : ''), more: [placeName(st), st.note].filter(Boolean).join(' · ') };
+    return { from: s.from, when: s.label, what: st.name + (pl ? ` mit ${planeName(pl)}` : ''), more: [placeName(st), st.note].filter(Boolean).join(' · ') };
   });
   for (const f of flightsOf(p, ctx.starts)) if (f.date === date && f.start)
     lines.push({ from: f.start, when: f.start + (f.land ? `–${f.land}` : ''), what: `🛫 Start mit ${f.aircraft}`, more: `Richtung ${f.direction} · ${FP_METHODS[f.method]}` });
+  for (const d of ctx.duties) if (d.date === date && d.people?.includes(p.id))
+    lines.push({ from: d.from, when: `${d.from}–${d.to}`, what: dutyTitle(d), more: [fpArea(d.area)?.name, d.note].filter(Boolean).join(' · ') });
   return lines.sort((a, b) => a.from.localeCompare(b.from));
 }
 
@@ -442,6 +471,6 @@ function stationsHtml(ctx, area) {
   return ctx.stations.filter(s => s.area === area).map(s => `<h3 class="sub-title">🎯 Station ${esc(s.name)} heute</h3>${s.note ? `<p class="muted">${esc(s.note)}</p>` : ''}
     <ul class="list">${ctx.slots.map(r => {
       const who = ctx.people.filter(p => ctx.itemsOf(p.id)[r.id]?.st === s.id);
-      return `<li><span class="num">${r.name}</span><span class="grow ${who.length ? '' : 'muted'}">${who.map(p => esc(p.name)).join(', ') || 'niemand eingeteilt'}</span></li>`;
+      return `<li><span class="num">${r.label}</span><span class="grow ${who.length ? '' : 'muted'}">${who.map(p => esc(p.name)).join(', ') || 'niemand eingeteilt'}</span></li>`;
     }).join('')}</ul>`).join('');
 }

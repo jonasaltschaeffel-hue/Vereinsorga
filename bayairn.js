@@ -5,7 +5,10 @@
 // Ihre Ausgaben erscheinen auf dessen Konto; bezahlt wird über das Konto.
 // Recht: „bayairn“.
 
-const BAY_FUNCS = ['Teilnehmer', 'Betreuer', 'Helfer', 'LSJ', 'Orga', 'Leitung', 'Küche'];
+// Reine Teilnehmer besuchen nur Stationen und fliegen; alle anderen kann man für Dienste einteilen
+const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Orga', 'Luftsportjugend', 'Helfer'];
+const canServe = p => !!p.func && p.func !== 'Teilnehmer';
+const bayFunc = v => BAY_FUNCS.find(f => norm(f) === norm(v)) || (norm(v) === 'lsj' ? 'Luftsportjugend' : v || 'Teilnehmer');
 
 // Vor- und Nachname: neue Einträge speichern beides getrennt (name = „Vorname Nachname“ für Suche & Getränke).
 // Ältere Einträge mit nur „name“ werden am letzten Leerzeichen aufgeteilt.
@@ -251,8 +254,8 @@ async function openBayParticipant(p) {
       </div>
       <div class="row">
         <div><label for="bFunc">Funktion</label>
-          <select id="bFunc"><option value="">— keine —</option>
-            ${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+          <select id="bFunc">${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
+          <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
       <div class="row" style="align-items:center">
         <div><label class="check" style="margin-top:22px"><input type="checkbox" id="bShirt" ${d.tshirt ? 'checked' : ''}> T-Shirt gewünscht</label></div>
@@ -511,7 +514,7 @@ async function importBayRows(rows, existing) {
     const tshirt = iShirt >= 0 ? yes(r[iShirt]) || (!!size && !/^(nein|n|no|0)$/i.test(r[iShirt] || '')) : !!size;
     const age = iAge >= 0 && r[iAge] !== '' ? parseInt(r[iAge], 10) : '';
     await DB.save('bayParticipant', { name, firstName: first, lastName: last, group: iGroup >= 0 ? r[iGroup] || '' : '', age: Number.isNaN(age) ? '' : age,
-      func: iFunc >= 0 ? r[iFunc] || '' : 'Teilnehmer', tshirt, size: tshirt ? size : '', note: '' });
+      func: bayFunc(iFunc >= 0 ? r[iFunc] : ''), tshirt, size: tshirt ? size : '', note: '' });
     known.add(norm(name));
     added++;
   }
