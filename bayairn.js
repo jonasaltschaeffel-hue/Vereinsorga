@@ -6,7 +6,7 @@
 // Recht: „bayairn“.
 
 // Reine Teilnehmer besuchen nur Stationen und fliegen; alle anderen kann man für Dienste einteilen
-const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Pilot', 'Orga', 'Luftsportjugend', 'Helfer'];
+const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Pilot', 'Referent', 'Orga', 'Luftsportjugend', 'Helfer'];
 const canServe = p => !!p.func && p.func !== 'Teilnehmer';
 // Nur Teilnehmer (auch die mit Funktion) melden sich vor Ort an und haben Programmwünsche; Funktionäre stehen in einer eigenen Liste
 const signsUp = p => (p.func || 'Teilnehmer').startsWith('Teilnehmer');
