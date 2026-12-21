@@ -1888,6 +1888,7 @@ const ROUTES = {
   'bayairn/programm': { render: renderProgramm, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/programm/personen': { render: renderProgrammPersonen, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/programm/stationen': { render: renderProgrammStationen, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/programm/rahmen': { render: renderRahmen, perms: ['bayairn'], module: 'bayairn' },
   'cocktails': { render: renderCocktails, perms: ['cocktails', 'cocktails_bearbeiten'], module: 'cocktails' },
   'einkauf': { render: renderEinkauf, perms: ['cocktails_bearbeiten', 'einrichtung'] },
   'winterarbeit': { render: renderWinterarbeit, perms: ['winterarbeit', 'winterarbeit_verwalten'], module: 'winterarbeit' },

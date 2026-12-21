@@ -22,7 +22,7 @@ const FP_LISTS = {
   bar: { title: 'Bardienst', ex: 'z. B. Ausschank, Kühlschrank auffüllen' },
   leinwand: { title: 'Vorführungen', ex: 'z. B. Briefing, Filmabend' },
 };
-// Knopf im Fenster eines Bereichs, der auch eine Station hat
+// Knopf im Fenster eines Bereichs, in dem auch ein Programm läuft
 const FP_PAGES = { '#/bayairn/anmeldung': '📝 Anmeldung', '#/bayairn/startliste': '🛫 Startliste', '#/bayairn/flugzeuge': '✈️ Flugzeuge' };
 // Geschleppt wird immer nur in eine Richtung: Ost und West haben eine gemeinsame Liste, die Richtung bestimmt den Platz
 const FP_TOW = { '05': 'fschlepp-west', '23': 'fschlepp-ost' };
@@ -62,7 +62,7 @@ async function renderBayPlatz() {
   view.innerHTML = `
     <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
-        <i></i>${esc(a.name)}${hasStation(a) ? ' <span title="Programm-Station">🎯</span>' : ''}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
+        <i></i>${esc(a.name)}${hasStation(a) ? ' <span title="Hier läuft ein Programm">🎯</span>' : ''}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
       <div class="fp-top">
         <button class="btn small" id="fpBack" hidden>← Ganzer Platz</button>
       </div>
@@ -80,6 +80,7 @@ async function renderBayPlatz() {
       <a class="btn primary" href="#/bayairn/anmeldung/funktionaere">👷 Funktionäre</a>
       <a class="btn primary" href="#/bayairn/dienstplan">🗓 Dienstplan${missing ? ` · ${missing} offen` : ''}</a>
       <a class="btn primary" href="#/bayairn/programm">🎯 Programm</a>
+      <a class="btn primary" href="#/bayairn/programm/rahmen">🍽 Rahmenprogramm</a>
       <a class="btn primary" href="#/bayairn/startliste">🛫 Startliste (Bahn)</a>
       <a class="btn primary" href="#/bayairn/flugzeuge">✈️ Flugzeuge (Obere Halle)</a>
     </div>

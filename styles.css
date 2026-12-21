@@ -495,7 +495,7 @@ main:has(.dp-layout) { max-width: 1250px; }
   .dp-gap, .pg-chip.dp-shift { font-size: 13px; }
   .dp-pool.pg-zone { top: auto; bottom: 0; z-index: 5; max-height: 38vh; background: var(--card); box-shadow: 0 -6px 20px rgba(0, 0, 0, .16); }
 }
-.pg-sheet { break-inside: avoid; margin-bottom: 26px; }
+.pg-sheet:not(:last-child) { break-after: page; }
 
 /* 3D-Flugplatz */
 .fp-map {

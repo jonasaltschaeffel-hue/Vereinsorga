@@ -1,11 +1,11 @@
 // BayAirn: Teilnehmerliste (Anmeldung) mit Konto pro Person.
-// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn, wishes, wishPlane, skills}   checkedIn = vor Ort angemeldet, Wünsche siehe programm.js, Fähigkeiten siehe dienstplan.js
+// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn, wishes, wishPlane, noFly, skills}   checkedIn = vor Ort angemeldet, Wünsche siehe programm.js, Fähigkeiten siehe dienstplan.js
 // bayBooking {participantId, kind: 'kosten' | 'zahlung', amount, text, date}
 // Getränke: Personen in der Getränkevergabe mit participantId gehören zu einem Teilnehmer.
 // Ihre Ausgaben erscheinen auf dessen Konto; bezahlt wird über das Konto.
 // Recht: „bayairn“.
 
-// Reine Teilnehmer besuchen nur Stationen und fliegen; alle anderen kann man für Dienste einteilen
+// Reine Teilnehmer fliegen und machen bei einem Programm mit; alle anderen kann man für Dienste einteilen
 const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Pilot', 'Referent', 'Orga', 'Luftsportjugend', 'Helfer'];
 const canServe = p => !!p.func && p.func !== 'Teilnehmer';
 // Nur Teilnehmer (auch die mit Funktion) melden sich vor Ort an und haben Programmwünsche; Funktionäre stehen in einer eigenen Liste
@@ -236,7 +236,7 @@ async function renderBayAirn() {
 async function openBayParticipant(p) {
   const isNew = !p, team = bayTeam();
   const [ctx, program] = await Promise.all([loadBay(), loadPg(dayKey(new Date()))]);
-  const wish = { id: p?.id || 'neu', wishes: p?.wishes || [], wishPlane: p?.wishPlane || '' };
+  const wish = { id: p?.id || 'neu', wishes: p?.wishes || [], wishPlane: p?.wishPlane || '', noFly: !!p?.noFly };
   const funcs = isNew ? BAY_FUNCS.filter(func => (team ? canServe : signsUp)({ func })) : [...new Set([...BAY_FUNCS, ...ctx.participants.map(x => x.func).filter(Boolean)])];
   const groups = [...new Set(ctx.participants.map(x => x.group).filter(Boolean))].sort();
   const acc = isNew ? null : bayAccount(p, ctx);
@@ -263,7 +263,7 @@ async function openBayParticipant(p) {
       <div class="row">
         <div><label for="bFunc">Funktion</label>
           <select id="bFunc" required>${isNew && team ? '<option value="">— bitte wählen —</option>' : ''}${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-          <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
+          <span class="muted">„Teilnehmer“ fliegen einmal und machen bei einem Programm mit. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
       <div id="bSkills"><h3 class="sub-title">Fähigkeiten</h3>
         <p class="muted" style="margin:0 0 8px">Ohne Auswahl für alles einteilbar. Mit Auswahl nur noch dafür.</p>
@@ -331,7 +331,7 @@ async function openBayParticipant(p) {
     const rec = await DB.save('bayParticipant', {
       ...(p || {}), name, firstName, lastName, group: $('bGroup').value.trim(), age: ageVal === '' ? '' : Math.max(0, parseInt(ageVal, 10) || 0),
       func: $('bFunc').value.trim(), tshirt: $('bShirt').checked, size: $('bShirt').checked ? $('bSize').value : '',
-      note: $('bNote').value.trim(), wishes: $('bWishes').hidden ? [] : wish.wishes, wishPlane: $('bWishes').hidden ? '' : wish.wishPlane,
+      note: $('bNote').value.trim(), wishes: $('bWishes').hidden ? [] : wish.wishes, wishPlane: $('bWishes').hidden ? '' : wish.wishPlane, noFly: !$('bWishes').hidden && wish.noFly,
       skills: $('bSkills').hidden ? [] : [...$('bSkills').querySelectorAll('.active')].map(c => c.dataset.skill),
     });
     toast(isNew ? `${name} angelegt` : 'Gespeichert');
