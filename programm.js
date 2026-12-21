@@ -38,7 +38,9 @@ async function loadPg(date) {
   const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id, from = '', to = '' }, i) =>
     ({ id, from, to, name: `Runde ${i + 1}`, label: `Runde ${i + 1}${from && ` · ${from}–${to}`}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
-  const ctx = { date, people, planes: flying, starts, duties, stations, days, slotsOf, slots: slotsOf(date), plans: recs.filter(r => r.kind === 'plan' && !r.deleted) };
+  const ctx = { date, people, planes: flying, starts, duties, stations, days, slotsOf, slots: slotsOf(date),
+    // Ins Programm kommen nur Teilnehmer; Pläne von Leuten, die inzwischen Funktionäre sind, zählen nicht
+    plans: recs.filter(r => r.kind === 'plan' && !r.deleted && people.some(p => p.id === r.person && signsUp(p))) };
   // Einträge zu gelöschten Runden, Stationen oder Flugzeugen zählen nicht mehr
   ctx.itemsOf = (pid, d = date) => {
     const items = ctx.plans.find(x => x.date === d && x.person === pid)?.items || {}, ok = {};
@@ -139,13 +141,11 @@ async function savePlans(ctx, changes) {
 async function autoPlan(ctx) {
   const slots = openSlots(ctx, pg.slot), open = new Set(slots.map(s => s.id));
   if (!slots.length) return toast('Dieser Tag ist schon vorbei');
-  // Funktionäre haben keine Wünsche und kommen nur von Hand ins Programm
   const people = ctx.people.filter(signsUp).map(p => ({ ...p, wishes: p.wishes || [] }));
   if (!people.length) return toast('Es gibt noch keine Teilnehmer');
-  const auto = new Set(people.map(p => p.id));
-  const blocked = new Map(ctx.people.map(p => [p.id, new Set(slots.filter(s => ctx.busy(p.id, s)).map(s => s.id))])); // Dienst geht vor
-  const kept = new Map(ctx.people.map(p => [p.id, Object.fromEntries(Object.entries(ctx.itemsOf(p.id))
-    .filter(([slot, it]) => !blocked.get(p.id).has(slot) && (it.fix || !open.has(slot) || !auto.has(p.id))))]));
+  const blocked = new Map(people.map(p => [p.id, new Set(slots.filter(s => ctx.busy(p.id, s)).map(s => s.id))])); // Dienst geht vor
+  const kept = new Map(people.map(p => [p.id, Object.fromEntries(Object.entries(ctx.itemsOf(p.id))
+    .filter(([slot, it]) => !blocked.get(p.id).has(slot) && (it.fix || !open.has(slot))))]));
   // Was jemand an anderen Tagen schon hatte; beim Fliegen zählen auch die Starts aus der Startliste
   const history = new Map(people.map(p => {
     const h = {};
@@ -173,13 +173,13 @@ const placeName = st => { const n = fpArea(st.area)?.name || ''; return n === st
 async function renderProgramm() {
   setTitle('Programm', '#/bayairn');
   pg.day ||= dayKey(new Date());
-  const ctx = await loadPg(pg.day);
+  const ctx = await loadPg(pg.day), people = ctx.people.filter(signsUp);
   if (!ctx.slots.some(s => s.id === pg.slot)) pg.slot = ctx.slots[0].id;
-  if (!ctx.people.some(p => p.id === pg.pick)) pg.pick = '';
-  const items = new Map(ctx.people.map(p => [p.id, ctx.itemsOf(p.id)]));
+  if (!people.some(p => p.id === pg.pick)) pg.pick = '';
+  const items = new Map(people.map(p => [p.id, ctx.itemsOf(p.id)]));
   const here = p => items.get(p.id)[pg.slot], slot = ctx.slots.find(s => s.id === pg.slot);
   const dutyText = d => `${dutyTitle(d)}, ${d.from}–${d.to}`;
-  const at = (st, pl = '') => ctx.people.filter(p => here(p)?.st === st && (here(p).pl || '') === pl);
+  const at = (st, pl = '') => people.filter(p => here(p)?.st === st && (here(p).pl || '') === pl);
   const chip = p => {
     const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot);
     const today = slot.from ? [] : ctx.duties.filter(d => d.date === pg.day && d.people?.includes(p.id));
@@ -189,8 +189,8 @@ async function renderProgramm() {
   const zone = (st, pl, list, empty) => `<div class="pg-zone" data-st="${st}" data-pl="${pl}">${list.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>`;
   const count = (n, cap) => `<span class="num ${n > cap ? 'pg-over' : 'muted'}">${n} / ${cap}</span>`;
   const todays = ctx.starts.filter(f => f.date === pg.day && f.start).length;
-  const serving = ctx.people.filter(p => !here(p) && ctx.busy(p.id, slot)), pool = ctx.people.filter(p => !here(p) && !serving.includes(p));
-  const picked = ctx.people.find(p => p.id === pg.pick);
+  const serving = people.filter(p => !here(p) && ctx.busy(p.id, slot)), pool = people.filter(p => !here(p) && !serving.includes(p));
+  const picked = people.find(p => p.id === pg.pick);
 
   view.innerHTML = `${pgTabs('')}
     <div class="card">
@@ -204,7 +204,7 @@ async function renderProgramm() {
       <p class="muted" style="margin:10px 0 0">Person auf eine Station ziehen (am Handy kurz gedrückt halten) – oder erst die Person, dann die Station antippen.
         📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch, 🕘 ein Dienst an diesem Tag.</p>
     </div>
-    ${ctx.people.length ? `<div id="pgBoard">
+    ${people.length ? `<div id="pgBoard">
       <div class="card"><div class="card-head"><h2>Noch frei (${pool.length})</h2></div>${zone('', '', pool, 'Alle sind verteilt.')}
         ${serving.length ? `<p class="muted" style="margin:10px 0 0">⛔ Im Dienst: ${serving.map(p => `${esc(p.name)} (${esc(dutyText(ctx.busy(p.id, slot)))})`).join(' · ')}</p>` : ''}</div>
       <div class="pg-grid">${ctx.stations.map(st => st.id === PG_FLY ? `
@@ -215,7 +215,7 @@ async function renderProgramm() {
         <div class="card"><div class="card-head"><h2>${esc(st.name)}</h2>${count(at(st.id).length, st.capacity)}</div>
           ${placeName(st) || st.note ? `<p class="muted">${[placeName(st), st.note].filter(Boolean).map(esc).join(' · ')}</p>` : ''}${zone(st.id, '', at(st.id), 'frei')}</div>`).join('')}</div>
     </div>` : '<div class="card"><p style="margin:0">Noch keine Teilnehmer. <a href="#/bayairn/anmeldung">Zur Anmeldung</a></p></div>'}
-    ${picked ? `<div class="pg-bar"><strong class="grow">${esc(picked.name)}</strong><button class="btn small" id="pgPlan">${signsUp(picked) ? 'Plan &amp; Wünsche' : 'Plan'}</button><button class="btn small" id="pgUnpick">Abbrechen</button></div>` : ''}`;
+    ${picked ? `<div class="pg-bar"><strong class="grow">${esc(picked.name)}</strong><button class="btn small" id="pgPlan">Plan &amp; Wünsche</button><button class="btn small" id="pgUnpick">Abbrechen</button></div>` : ''}`;
 
   const $ = id => document.getElementById(id);
   bindPgDay(renderProgramm);
@@ -226,14 +226,14 @@ async function renderProgramm() {
   $('pgClear').addEventListener('click', async () => {
     if (!openSlots(ctx).length) return toast('Dieser Tag ist schon vorbei');
     if (!confirm(`Alle Einteilungen am ${dayLabel(pg.day)} entfernen, auch die von Hand gesetzten?`)) return;
-    await savePlans(ctx, ctx.people.map(p => [p.id, {}]));
+    await savePlans(ctx, people.map(p => [p.id, {}]));
     renderProgramm();
   });
   $('pgPlan')?.addEventListener('click', () => openPersonPlan(picked.id, renderProgramm));
   $('pgUnpick')?.addEventListener('click', () => { pg.pick = ''; renderProgramm(); });
   if (!$('pgBoard')) return;
   const move = async (pid, z) => {
-    const p = ctx.people.find(x => x.id === pid), { st, pl } = z.dataset, now = here(p);
+    const p = people.find(x => x.id === pid), { st, pl } = z.dataset, now = here(p);
     pg.pick = '';
     if (!pg.slot || (now?.st || '') === st && (now?.pl || '') === pl) return renderProgramm();
     const duty = st && ctx.busy(pid, slot);
@@ -376,7 +376,7 @@ function bindWishes(root, people, ctx, save = p => DB.save('bayParticipant', p))
 async function renderProgrammPersonen() {
   setTitle('Programm', '#/bayairn');
   pg.day ||= dayKey(new Date());
-  const ctx = await loadPg(pg.day);
+  const ctx = await loadPg(pg.day), people = ctx.people.filter(signsUp);
   view.innerHTML = `${pgTabs('/personen')}
     <div class="card">
       <div class="action-row"><a class="btn" href="#/bayairn/anmeldung">＋ Teilnehmer anlegen</a><button class="btn" id="pgAll" ${ctx.people.length ? '' : 'disabled'}>🖨 Alle Pläne drucken</button></div>
@@ -386,12 +386,12 @@ async function renderProgrammPersonen() {
     </div>`;
   const list = document.getElementById('pgPeople');
   const draw = () => {
-    const q = norm(pg.query), found = ctx.people.filter(p => !q || norm(`${p.name} ${p.group || ''}`).includes(q));
-    list.innerHTML = found.map(p => `<li class="pg-person"><div class="grow"><strong>${esc(p.name)}</strong>${signsUp(p) ? wishFields(p, ctx) : `<br><span class="muted">${esc(p.func)}</span>`}</div>
-      <button class="btn small" data-plan="${p.id}">Plan</button></li>`).join('') || `<li><span class="muted">${ctx.people.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer.'}</span></li>`;
+    const q = norm(pg.query), found = people.filter(p => !q || norm(`${p.name} ${p.group || ''}`).includes(q));
+    list.innerHTML = found.map(p => `<li class="pg-person"><div class="grow"><strong>${esc(p.name)}</strong>${wishFields(p, ctx)}</div>
+      <button class="btn small" data-plan="${p.id}">Plan</button></li>`).join('') || `<li><span class="muted">${people.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer.'}</span></li>`;
   };
   draw();
-  bindWishes(list, ctx.people, ctx);
+  bindWishes(list, people, ctx);
   list.addEventListener('click', ev => { const b = ev.target.closest('[data-plan]'); if (b) openPersonPlan(b.dataset.plan, renderProgrammPersonen); });
   document.getElementById('pgSearch').addEventListener('input', ev => { pg.query = ev.target.value; draw(); });
   document.getElementById('pgAll').addEventListener('click', () => printPlans(ctx, ctx.people, planDays(ctx)));
@@ -419,7 +419,7 @@ async function openPersonPlan(id, onClose) {
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>${esc(p.name)}</h2>${p.group ? `<span class="muted">${esc(p.group)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
-    ${signsUp(p) ? `<h3 class="sub-title">Programmwünsche</h3>${wishFields(p, ctx)}` : ''}
+    <h3 class="sub-title">Programmwünsche</h3>${wishFields(p, ctx)}
     ${days.map(([d, l]) => `<h3 class="sub-title">${dayLabel(d)}</h3><ul class="list">${l.map(x => `<li><span class="num">${x.when}</span>
       <span class="grow"><strong>${esc(x.what)}</strong>${x.more ? `<br><span class="muted">${esc(x.more)}</span>` : ''}</span></li>`).join('')}</ul>`).join('')
       || '<h3 class="sub-title">Programm</h3><p class="muted">Noch nichts geplant.</p>'}
