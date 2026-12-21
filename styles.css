@@ -439,6 +439,31 @@ table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 .pg-person .chip { font-size: 14px; padding: 6px 11px; }
 .pg-round { margin-bottom: 8px; align-items: center; flex-wrap: nowrap; }
 .pg-round > input { min-width: 0; }
+.dp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.dp-bar .chips { flex: 1 1 200px; margin: 0; }
+.dp-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 14px; align-items: start; }
+.dp-need { margin: 0 0 12px; padding: 12px 14px; border-left: 6px solid var(--c); }
+.dp-need.active { outline: 2px solid var(--primary); }
+.dp-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.dp-head .grow { flex: 1; min-width: 0; }
+.dp-head b.num { white-space: nowrap; }
+.dp-count { flex: none; padding: 3px 10px; border-radius: 99px; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.dp-need.full .dp-count { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.dp-need .pg-zone { min-height: 54px; align-items: center; }
+.dp-pool.pg-zone { display: block; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto; margin: 0; padding: 14px 16px; }
+.dp-pool h2 { margin: 0 0 4px; }
+.dp-pool p.muted { margin: 0; }
+.dp-people { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px) {
+  .dp-layout { display: block; }
+  .dp-bar { flex-wrap: nowrap; padding: 10px 12px; }
+  .dp-bar .chips { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
+  .dp-bar .chip { flex: none; }
+  .dp-bar .btn { flex: none; }
+  .dp-head .fp-row { flex-wrap: wrap; gap: 2px 10px; }
+  .dp-head b.num { flex-basis: 100%; }
+  .dp-pool.pg-zone { top: auto; bottom: 0; z-index: 5; max-height: 40vh; background: var(--card); box-shadow: 0 -6px 20px rgba(0, 0, 0, .16); }
+}
 .pg-sheet { break-inside: avoid; margin-bottom: 26px; }
 
 /* 3D-Flugplatz */

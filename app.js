@@ -1884,6 +1884,7 @@ const ROUTES = {
   'bayairn/startliste/05': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/startliste/23': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/flugzeuge': { render: renderFlugzeuge, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/dienstplan': { render: renderDienstplan, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/programm': { render: renderProgramm, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/programm/personen': { render: renderProgrammPersonen, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/programm/stationen': { render: renderProgrammStationen, perms: ['bayairn'], module: 'bayairn' },

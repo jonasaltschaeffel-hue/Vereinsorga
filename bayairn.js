@@ -1,5 +1,5 @@
 // BayAirn: Teilnehmerliste (Anmeldung) mit Konto pro Person.
-// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn, wishes, wishPlane}   checkedIn = vor Ort angemeldet, Wünsche siehe programm.js
+// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn, wishes, wishPlane, skills}   checkedIn = vor Ort angemeldet, Wünsche siehe programm.js, Fähigkeiten siehe dienstplan.js
 // bayBooking {participantId, kind: 'kosten' | 'zahlung', amount, text, date}
 // Getränke: Personen in der Getränkevergabe mit participantId gehören zu einem Teilnehmer.
 // Ihre Ausgaben erscheinen auf dessen Konto; bezahlt wird über das Konto.
@@ -265,6 +265,9 @@ async function openBayParticipant(p) {
           <select id="bFunc" required>${isNew && team ? '<option value="">— bitte wählen —</option>' : ''}${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
           <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
+      <div id="bSkills"><h3 class="sub-title">Fähigkeiten</h3>
+        <p class="muted" style="margin:0">Danach sortiert der Dienstplan, wer für eine Aufgabe passt.</p>
+        <div class="chips">${BAY_SKILLS.map(s => `<button type="button" class="chip ${p?.skills?.includes(s.id) ? 'active' : ''}" data-skill="${s.id}" aria-pressed="${!!p?.skills?.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
       <div id="bWishes"><h3 class="sub-title">Programmwünsche</h3>
       ${wishFields(wish, program)}</div>
       <div class="row" style="align-items:center">
@@ -309,9 +312,10 @@ async function openBayParticipant(p) {
   $('bShirt').addEventListener('change', toggleSize);
   toggleSize();
   bindWishes($('bayForm'), [wish], program, x => x); // gespeichert wird erst mit dem Formular
-  const showWishes = () => { $('bWishes').hidden = !$('bFunc').value || !signsUp({ func: $('bFunc').value }); };
-  $('bFunc').addEventListener('change', showWishes);
-  showWishes();
+  const showFields = () => { const x = { func: $('bFunc').value }; $('bWishes').hidden = !x.func || !signsUp(x); $('bSkills').hidden = !canServe(x); };
+  $('bFunc').addEventListener('change', showFields);
+  showFields();
+  $('bSkills').addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (c) c.setAttribute('aria-pressed', c.classList.toggle('active')); });
   if (isNew) $('bFirst').focus();
 
   $('bayForm').addEventListener('submit', async ev => {
@@ -328,6 +332,7 @@ async function openBayParticipant(p) {
       ...(p || {}), name, firstName, lastName, group: $('bGroup').value.trim(), age: ageVal === '' ? '' : Math.max(0, parseInt(ageVal, 10) || 0),
       func: $('bFunc').value.trim(), tshirt: $('bShirt').checked, size: $('bShirt').checked ? $('bSize').value : '',
       note: $('bNote').value.trim(), wishes: $('bWishes').hidden ? [] : wish.wishes, wishPlane: $('bWishes').hidden ? '' : wish.wishPlane,
+      skills: $('bSkills').hidden ? [] : [...$('bSkills').querySelectorAll('.active')].map(c => c.dataset.skill),
     });
     toast(isNew ? `${name} angelegt` : 'Gespeichert');
     if (isNew) { closeModal(); renderBayAirn(); } else openBayParticipant(rec);

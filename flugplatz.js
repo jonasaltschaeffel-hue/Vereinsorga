@@ -1,5 +1,5 @@
 // BayAirn-Startseite: 3D-Flugplatz mit anklickbaren Bereichen, Diensten, Stellplätzen und Startliste.
-// bayDuty {area, task, note, date, from, to, people: [Teilnehmer-IDs]}   Dienst; liegt „to“ vor „from“, endet er am nächsten Tag
+// bayDuty {area, skill, task, note, date, from, to, need, people: [Teilnehmer-IDs]}   Dienst, geplant in dienstplan.js; liegt „to“ vor „from“, endet er am nächsten Tag
 //         {area, task, note, who}   Stellplatz (Listen mit „place“), ohne Zeit
 // bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
 // bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen]}
@@ -7,7 +7,7 @@
 
 const fpArea = id => FP_AREAS.find(a => a.id === id);
 const FP_METHODS = { winde: 'Winde', fschlepp: 'F-Schlepp', eigenstart: 'Eigenstart' };
-// Was es an einem Bereich einzutragen gibt: Überschrift, erstes Feld, Beispiele. „place“ = Stellplätze statt Dienste
+// Was es an einem Bereich gibt: Überschrift und Beispiel. „place“ = Stellplätze (werden hier eingetragen) statt Dienste
 const FP_LISTS = {
   start: { title: 'Startdienst', ex: 'z. B. Starthelfer, Einweiser' },
   winde: { title: 'Windendienst', ex: 'z. B. Windenfahrer' },
@@ -15,12 +15,12 @@ const FP_LISTS = {
   seil: { title: 'Seilrückholer', ex: 'z. B. Fahrer' },
   schlepp: { title: 'Schleppdienst', ex: 'z. B. Schlepppilot, Tanken' },
   anhaenger: { place: true, title: 'Abgestellte Anhänger', what: 'Anhänger', ex: 'z. B. ASK 21, D-1234', who: 'Ansprechpartner', note: 'z. B. Schlüssel im Auto' },
-  camping: { place: true, title: 'Stellplätze', what: 'Zelt / Wohnwagen', ex: 'z. B. Wohnwagen, 2 Zelte', note: 'z. B. Donnerstag bis Sonntag' },
+  camping: { place: true, title: 'Stellplätze', what: 'Zelt / Wohnwagen', who: 'Wer?', ex: 'z. B. Wohnwagen, 2 Zelte', note: 'z. B. Donnerstag bis Sonntag' },
   halle: { title: 'Hallendienst', ex: 'z. B. Tische stellen, Aufräumen' },
   kueche: { title: 'Küchendienst', ex: 'z. B. Frühstück, Abspülen' },
   wc: { title: 'Putzdienst', ex: 'z. B. Putzen, Papier auffüllen' },
   bar: { title: 'Bardienst', ex: 'z. B. Ausschank, Kühlschrank auffüllen' },
-  leinwand: { title: 'Vorführungen', what: 'Was?', ex: 'z. B. Briefing, Filmabend', who: 'Wer kümmert sich?' },
+  leinwand: { title: 'Vorführungen', ex: 'z. B. Briefing, Filmabend' },
 };
 // Knopf im Fenster eines Bereichs, der auch eine Station hat
 const FP_PAGES = { '#/bayairn/anmeldung': '📝 Anmeldung', '#/bayairn/startliste': '🛫 Startliste', '#/bayairn/flugzeuge': '✈️ Flugzeuge' };
@@ -29,7 +29,7 @@ const FP_TOW = { '05': 'fschlepp-west', '23': 'fschlepp-ost' };
 const towDir = id => Object.keys(FP_TOW).find(d => FP_TOW[d] === id);
 const dutyAreas = id => towDir(id) ? Object.values(FP_TOW) : [id];
 const areaName = id => towDir(id) ? 'F-Schlepp' : fpArea(id).name;
-const FP_LIST_AREAS = FP_AREAS.filter(a => a.list && a.id !== FP_TOW['05']);
+const FP_PLACES = FP_AREAS.filter(a => FP_LISTS[a.list]?.place);
 console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];
 const planeName = p => [p.name, p.reg].filter(Boolean).join(' ');
@@ -53,12 +53,7 @@ async function renderBayPlatz() {
   const { stations, duties, people } = await loadPg(dayKey(new Date())), now = `${dayKey(new Date())}T${nowTime()}`;
   const hasStation = a => stations.some(s => s.area === a.id);
   const listOf = id => duties.filter(d => dutyAreas(id).includes(d.area)), count = id => listOf(id).length;
-  // Kurzfassung für die Liste: was gerade läuft oder als Nächstes kommt
-  const summary = id => {
-    const next = listOf(id).filter(d => !d.date || span(d)[1] > now);
-    return next.slice(0, 3).map(d => `${d.date ? `${shortDay(d.date)} ${d.from}–${d.to} ` : ''}${towDir(d.area) ? `Richtung ${towDir(d.area)} ` : ''}${esc(d.task)}: ${esc(dutyWho(d, people) || 'offen')}`).join(' · ')
-      + (next.length > 3 ? ` · +${next.length - 3} weitere` : '') || (count(id) ? 'alles vorbei' : 'noch nichts eingetragen');
-  };
+  const missing = duties.filter(d => d.date && span(d)[1] > now).reduce((n, d) => n + dutyOpen(d, people), 0);
   view.innerHTML = `
     <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
@@ -78,14 +73,15 @@ async function renderBayPlatz() {
     <div class="action-row fp-links">
       <a class="btn primary" href="#/bayairn/anmeldung">📝 Anmeldung (Casino)</a>
       <a class="btn primary" href="#/bayairn/anmeldung/funktionaere">👷 Funktionäre</a>
+      <a class="btn primary" href="#/bayairn/dienstplan">🗓 Dienstplan${missing ? ` · ${missing} offen` : ''}</a>
       <a class="btn primary" href="#/bayairn/programm">🎯 Programm</a>
       <a class="btn primary" href="#/bayairn/startliste">🛫 Startliste (Bahn)</a>
       <a class="btn primary" href="#/bayairn/flugzeuge">✈️ Flugzeuge (Obere Halle)</a>
     </div>
     <div class="card">
-      <h2>Dienste &amp; Plätze</h2>
-      <ul class="list">${FP_LIST_AREAS.map(a => `<li><button class="fp-row" data-area="${a.id}" style="--c:${a.color}"><i></i>
-        <span class="grow"><strong>${esc(areaName(a.id))} · ${FP_LISTS[a.list].title}</strong><span class="muted">${summary(a.id)}</span></span><span class="muted">›</span></button></li>`).join('')}</ul>
+      <h2>Stellplätze</h2>
+      <ul class="list">${FP_PLACES.map(a => `<li><button class="fp-row" data-area="${a.id}" style="--c:${a.color}"><i></i>
+        <span class="grow"><strong>${esc(a.name)}</strong><span class="muted">${listOf(a.id).map(d => esc(d.task + (d.who ? ` (${d.who})` : ''))).join(' · ') || 'noch nichts eingetragen'}</span></span><span class="muted">›</span></button></li>`).join('')}</ul>
     </div>`;
 
   const $ = id => document.getElementById(id);
@@ -106,42 +102,31 @@ async function renderBayPlatz() {
   });
 }
 
-// ---------- Liste eines Bereichs (Dienste, Stellplätze, Programm) ----------
-let fpDutyDay = ''; // zuletzt benutzter Tag, als Vorschlag für den nächsten Eintrag
+// ---------- Fenster eines Bereichs (Dienste, Stellplätze, Programm) ----------
 async function openFpArea(id, edit) {
-  const a = fpArea(id), list = FP_LISTS[a.list], l = { what: 'Aufgabe', who: 'Wer?', note: 'z. B. Treffpunkt', ...list };
-  const ctx = await loadPg(dayKey(new Date())), { people } = ctx, staff = people.filter(canServe);
-  const stations = stationsHtml(ctx, id);
-  const duties = ctx.duties.filter(d => dutyAreas(id).includes(d.area)), tow = towDir(edit?.area || id), chosen = [...(edit?.people || [])].filter(x => people.some(p => p.id === x));
+  const a = fpArea(id), l = FP_LISTS[a.list], place = l?.place;
+  const ctx = await loadPg(dayKey(new Date())), { people } = ctx, stations = stationsHtml(ctx, id);
+  const duties = ctx.duties.filter(d => dutyAreas(id).includes(d.area));
   const modal = openModal(`
     <div class="modal-head">
-      <div class="grow"><h2>${esc(areaName(id))}</h2>${a.desc && !tow ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
+      <div class="grow"><h2>${esc(areaName(id))}</h2>${a.desc && !towDir(id) ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
     ${a.link || stations ? `<div class="action-row">${FP_PAGES[a.link] ? `<a class="btn primary" href="${a.link}">${FP_PAGES[a.link]}</a>` : ''}<a class="btn" href="#/bayairn/programm">🎯 Programm</a></div>` : ''}
     ${stations}
-    ${list ? `<h3 class="sub-title">${l.title}</h3>
+    ${l ? `<h3 class="sub-title">${l.title}</h3>
     <ul class="list">${duties.map(d => `<li><button class="fp-row" data-id="${d.id}">
       <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${d.date ? `${shortDay(d.date)} · ${d.from}–${d.to} · ` : ''}${towDir(d.area) ? `Richtung ${towDir(d.area)} · ` : ''}${esc(dutyWho(d, people) || 'noch offen')}${d.note ? ` · ${esc(d.note)}` : ''}</span></span><span class="muted">✎</span></button></li>`).join('')
-      || '<li><span class="muted">Noch nichts eingetragen.</span></li>'}</ul>
-    <h3 class="sub-title">${edit ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h3>
+      || '<li><span class="muted">Noch nichts eingetragen.</span></li>'}</ul>` : ''}
+    ${l && !place ? '<div class="action-row" style="margin-top:14px"><a class="btn primary" href="#/bayairn/dienstplan">🗓 Dienstplan</a><button class="btn" id="fpNeed">＋ Bedarf</button></div>' : ''}
+    ${place ? `<h3 class="sub-title">${edit ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h3>
     <form id="fpForm" class="ev-form">
-      ${tow ? `<div class="seg" role="radiogroup" aria-label="Startrichtung">${FP_DIRECTIONS.map(d => `<label><input type="radio" name="tow" value="${d}" ${d === tow ? 'checked' : ''}><span>Richtung ${d}</span></label>`).join('')}</div>` : ''}
       <div class="row">
         <div><label for="fpTask">${l.what}</label><input id="fpTask" required maxlength="80" autocomplete="off" value="${esc(edit?.task || '')}" placeholder="${l.ex}"></div>
-        ${l.place ? `<div><label for="fpWho">${l.who}</label><input id="fpWho" list="fpPeople" maxlength="120" autocomplete="off" value="${esc(edit?.who || '')}" placeholder="Name(n)">${participantOptions(people)}</div>` : ''}
+        <div><label for="fpWho">${l.who}</label><input id="fpWho" list="fpPeople" maxlength="120" autocomplete="off" value="${esc(edit?.who || '')}" placeholder="Name(n)">${participantOptions(people)}</div>
       </div>
-      ${l.place ? '' : `<label for="fpDate">Tag</label><input id="fpDate" type="date" required value="${edit?.date || fpDutyDay || dayKey(new Date())}">
-      <div class="row">
-        <div><label for="fpFrom">Von</label><input id="fpFrom" type="time" required value="${edit?.from || ''}"></div>
-        <div><label for="fpTo">Bis</label><input id="fpTo" type="time" required value="${edit?.to || ''}"></div>
-      </div>
-      <label for="fpPick">${l.who}</label>
-      ${staff.length ? '<select id="fpPick"></select>' : '<p class="muted">Noch niemand kann eingeteilt werden. Leg die Leute zuerst bei den <a href="#/bayairn/anmeldung/funktionaere">Funktionären</a> an.</p>'}
-      <div class="chips" id="fpChosen"></div>`}
       <label for="fpNote">Notiz (optional)</label>
       <input id="fpNote" maxlength="200" autocomplete="off" value="${esc(edit?.note || '')}" placeholder="${l.note}">
-      <p class="form-error" hidden></p>
       <div class="modal-actions">
         ${edit ? '<button class="btn danger" type="button" id="fpDelete">Löschen</button>' : ''}
         <span class="grow"></span>
@@ -149,57 +134,25 @@ async function openFpArea(id, edit) {
         <button class="btn primary" type="submit">${edit ? 'Speichern' : 'Eintragen'}</button>
       </div>
     </form>` : ''}`, { onClose: renderBayPlatz });
-  if (!list) return;
-  const $ = x => modal.querySelector('#' + x);
-  modal.querySelectorAll('.fp-row').forEach(b => b.addEventListener('click', () => openFpArea(id, duties.find(d => d.id === b.dataset.id))));
-  const when = () => ({ date: $('fpDate').value, from: $('fpFrom').value, to: $('fpTo').value });
-  // Wer in dieser Zeit schon Dienst hat, ist gesperrt
-  const busy = pid => { const t = when(); return t.date && t.from && t.to ? dutyAt(ctx.duties.filter(d => d.id !== edit?.id), pid, t) : null; };
-  const draw = () => {
-    $('fpChosen').innerHTML = chosen.map(x => `<button type="button" class="chip" data-p="${x}" aria-label="${esc(people.find(p => p.id === x).name)} entfernen">${busy(x) ? '⛔ ' : ''}${esc(people.find(p => p.id === x).name)} ✕</button>`).join('');
-    if ($('fpPick')) $('fpPick').innerHTML = '<option value="">— Person hinzufügen —</option>' + staff.filter(p => !chosen.includes(p.id)).map(p => {
-      const d = busy(p.id), day = dayLines({ ...ctx, duties: ctx.duties.filter(x => x.id !== edit?.id) }, p, $('fpDate').value).map(x => `${x.when} ${x.what}`);
-      return `<option value="${p.id}" ${d ? 'disabled' : ''}>${esc(p.name)} (${esc(d ? `${dutyTitle(d)}, ${d.from}–${d.to}` : [p.func, ...day].join(' · '))})</option>`;
-    }).join('');
-  };
-  if (!l.place) {
-    draw();
-    ['fpDate', 'fpFrom', 'fpTo'].forEach(x => $(x).addEventListener('change', draw));
-    $('fpPick')?.addEventListener('change', ev => { if (ev.target.value) { chosen.push(ev.target.value); draw(); } });
-    $('fpChosen').addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (c) { chosen.splice(chosen.indexOf(c.dataset.p), 1); draw(); } });
-  }
-  $('fpForm').addEventListener('submit', async ev => {
+  const $ = x => modal.querySelector('#' + x), again = () => openFpArea(id);
+  modal.querySelectorAll('.fp-row').forEach(b => b.addEventListener('click', () => {
+    const d = duties.find(x => x.id === b.dataset.id);
+    if (place) openFpArea(id, d); else openNeed(d, {}, again);
+  }));
+  $('fpNeed')?.addEventListener('click', () => openNeed(null, { area: id }, again));
+  $('fpForm')?.addEventListener('submit', async ev => {
     ev.preventDefault();
-    const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
     const task = $('fpTask').value.trim();
     if (!task) return $('fpTask').focus();
-    const area = tow ? FP_TOW[modal.querySelector('[name=tow]:checked').value] : id;
-    let data = { who: $('fpWho')?.value.trim() || '' };
-    if (!l.place) {
-      data = { ...when(), people: chosen };
-      if (data.from === data.to) return err('Beginn und Ende sind gleich.');
-      for (const x of chosen) {
-        const p = people.find(y => y.id === x), d = busy(x);
-        if (!canServe(p)) return err(`${p.name} ist „Teilnehmer“ und kann nicht für Dienste eingeteilt werden.`);
-        if (d) return err(`${p.name} hat da schon Dienst: ${dutyTitle(d)}, ${shortDay(d.date)} ${d.from}–${d.to}.`);
-      }
-      // Nur eine Schlepprichtung zur selben Zeit: überlappende Einträge ziehen mit um
-      const flip = [];
-      if (tow) for (let more = [data]; more.length; flip.push(...more))
-        more = duties.filter(d => d.id !== edit?.id && !flip.includes(d) && d.date && d.area !== area && more.some(x => overlaps(x, d)));
-      if (flip.length && !confirm(`Geschleppt wird nur in eine Richtung. In dieser Zeit ist schon Richtung ${towDir(flip[0].area)} eingetragen:\n${flip.map(d => `${d.from}–${d.to} ${d.task} (${dutyWho(d, people) || 'offen'})`).join('\n')}\n\nAlles auf Richtung ${towDir(area)} umstellen?`)) return;
-      for (const d of flip) await DB.save('bayDuty', { ...d, area });
-      fpDutyDay = data.date;
-    }
-    await DB.save('bayDuty', { ...(edit || {}), area, task, ...data, note: $('fpNote').value.trim() });
+    await DB.save('bayDuty', { ...(edit || {}), area: id, task, who: $('fpWho').value.trim(), note: $('fpNote').value.trim() });
     toast('Gespeichert');
-    openFpArea(id);
+    again();
   });
-  $('fpCancel')?.addEventListener('click', () => openFpArea(id));
+  $('fpCancel')?.addEventListener('click', again);
   $('fpDelete')?.addEventListener('click', async () => {
     if (!confirm(`„${edit.task}“ löschen?`)) return;
     await DB.remove(edit);
-    openFpArea(id);
+    again();
   });
 }
 

@@ -260,7 +260,8 @@ async function renderProgramm() {
 }
 
 // Ziehen mit Maus, Stift und Finger (Finger: kurz halten, sonst wird gescrollt)
-function bindPgDrag(board, drop) {
+// bottom: untere Kante, an der beim Ziehen weitergescrollt wird
+function bindPgDrag(board, drop, bottom = () => innerHeight) {
   let drag = null;
   const zoneAt = ev => document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.pg-zone');
   const begin = () => {
@@ -270,7 +271,7 @@ function bindPgDrag(board, drop) {
     g.classList.add('pg-ghost');
     document.body.append(g);
     drag.chip.classList.add('dragging');
-    drag.scroll = setInterval(() => { if (drag.y < 90) scrollBy(0, -14); else if (drag.y > innerHeight - 70) scrollBy(0, 14); }, 30);
+    drag.scroll = setInterval(() => { if (drag.y < 90) scrollBy(0, -14); else if (drag.y > bottom() - 70 && drag.y < bottom()) scrollBy(0, 14); }, 30);
     follow();
   };
   const follow = () => { drag.ghost.style.transform = `translate(${drag.x + 8}px, ${drag.y - 44}px)`; };
@@ -308,7 +309,7 @@ function bindPgDrag(board, drop) {
       end();
       if (!on) return;
       addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(80) }); // kein Antippen nach dem Ziehen
-      if (z) drop(c.dataset.p, z);
+      if (z) drop(c.dataset.p, z, c);
     }, opt);
     addEventListener('pointercancel', end, opt);
   });
