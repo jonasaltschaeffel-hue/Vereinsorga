@@ -1879,6 +1879,7 @@ const ROUTES = {
   'kalender': { render: renderKalender, perms: ['kalender', 'kalender_bearbeiten'], module: 'kalender' },
   'bayairn': { render: renderBayPlatz, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/anmeldung': { render: renderBayAirn, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/anmeldung/funktionaere': { render: renderBayAirn, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/startliste': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/startliste/05': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/startliste/23': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },

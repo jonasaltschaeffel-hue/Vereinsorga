@@ -6,8 +6,11 @@
 // Recht: „bayairn“.
 
 // Reine Teilnehmer besuchen nur Stationen und fliegen; alle anderen kann man für Dienste einteilen
-const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Orga', 'Luftsportjugend', 'Helfer'];
+const BAY_FUNCS = ['Teilnehmer', 'Teilnehmer mit Funktion', 'Pilot', 'Orga', 'Luftsportjugend', 'Helfer'];
 const canServe = p => !!p.func && p.func !== 'Teilnehmer';
+// Nur Teilnehmer (auch die mit Funktion) melden sich vor Ort an und haben Programmwünsche; Funktionäre stehen in einer eigenen Liste
+const signsUp = p => (p.func || 'Teilnehmer').startsWith('Teilnehmer');
+const bayTeam = () => location.hash.endsWith('/funktionaere');
 const bayFunc = v => BAY_FUNCS.find(f => norm(f) === norm(v)) || (norm(v) === 'lsj' ? 'Luftsportjugend' : v || 'Teilnehmer');
 
 // Vor- und Nachname: neue Einträge speichern beides getrennt (name = „Vorname Nachname“ für Suche & Getränke).
@@ -114,9 +117,11 @@ const saldoText = s => s > 0.004 ? `offen ${euro(s)}` : s < -0.004 ? `Guthaben $
 const saldoClass = s => s > 0.004 ? 'open' : s < -0.004 ? 'credit' : 'zero';
 
 async function renderBayAirn() {
-  setTitle('Anmeldung', '#/bayairn');
+  const team = bayTeam(), one = team ? 'Funktionär' : 'Teilnehmer';
+  setTitle(team ? 'Funktionäre' : 'Anmeldung', '#/bayairn');
   const ctx = await loadBay();
-  const { participants } = ctx;
+  const participants = ctx.participants.filter(team ? canServe : signsUp);
+  if (!participants.some(p => p.func === bayState.func)) bayState.func = '';
   const accounts = new Map(participants.map(p => [p.id, bayAccount(p, ctx)]));
   const openSum = [...accounts.values()].reduce((s, a) => s + Math.max(0, a.saldo), 0);
   const funcs = [...new Set([...BAY_FUNCS, ...participants.map(p => p.func).filter(Boolean)])];
@@ -126,27 +131,29 @@ async function renderBayAirn() {
   const noSize = shirts.filter(p => !p.size).length;
 
   view.innerHTML = `
+    <nav class="tabs" aria-label="Liste"><a class="${team ? '' : 'active'}" href="#/bayairn/anmeldung">Anmeldung Teilnehmer</a><a class="${team ? 'active' : ''}" href="#/bayairn/anmeldung/funktionaere">Funktionäre</a></nav>
     <div class="kpis">
-      <div class="kpi"><span>Angemeldet</span><strong id="bayIn"></strong></div>
+      <div class="kpi"><span>${team ? 'Funktionäre' : 'Angemeldet'}</span><strong id="bayIn"></strong></div>
       <div class="kpi"><span>T-Shirts</span><strong>${shirts.length}</strong></div>
       <div class="kpi"><span>Offene Beträge</span><strong>${euro(openSum)}</strong></div>
     </div>
     <div class="card">
       <div class="action-row">
-        <button class="btn primary" id="bayNew">＋ Teilnehmer</button>
+        <button class="btn primary" id="bayNew">＋ ${one}</button>
         <label class="btn" style="margin:0">📄 Excel-Import<input type="file" id="bayFile" hidden
           accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
         <button class="btn" id="bayBulk">💶 Sammelbuchung</button>
         ${Auth.can('einrichtung') ? '<button class="btn" id="bayToDrinks">🥤 In Getränkevergabe übernehmen</button>' : ''}
         <button class="btn" id="bayExport">⬇ Excel-Export</button>
         <span class="grow"></span>
-        <button class="btn danger" id="bayReset">Liste zurücksetzen</button>
+        <button class="btn danger" id="bayReset">Beide Listen zurücksetzen</button>
       </div>
       <p class="muted" style="margin:10px 0 0;font-size:14px">Excel-Spalten: <b>Vorname</b> und <b>Nachname</b> (oder <b>Name</b> mit beidem), optional
-        <b>Verein</b>, <b>Alter</b>, <b>Funktion</b>, <b>T-Shirt</b> (ja/nein) und <b>Größe</b>.</p>
+        <b>Verein</b>, <b>Alter</b>, <b>Funktion</b>, <b>T-Shirt</b> (ja/nein) und <b>Größe</b>.
+        Wer keine Funktion eingetragen hat, kommt zu den Teilnehmern. Export, Sammelbuchung und Zurücksetzen gelten für beide Listen.</p>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Teilnehmer (${participants.length})</h2></div>
+      <div class="card-head"><h2>${team ? 'Funktionäre' : 'Teilnehmer'} (${participants.length})</h2></div>
       <input type="search" id="baySearch" placeholder="🔍 Name oder Verein suchen …" autocomplete="off" value="${esc(bayState.query)}">
       <div class="chips" id="bayFuncs">
         <button class="chip ${!bayState.func ? 'active' : ''}" data-f="">Alle</button>
@@ -154,7 +161,7 @@ async function renderBayAirn() {
       </div>
       <p class="bay-legend muted">Armband: ${BAY_BANDS.map(b => `<span class="band ${b.css}">${b.label}</span> ${b.name}`).join(' · ')}</p>
       <div class="table-wrap"><table class="bay-table">
-        <thead><tr><th aria-label="Angemeldet"><span class="long">Angemeldet</span><span class="short">✓</span></th><th>Name</th><th>Verein</th><th>Alter</th><th>T-Shirt</th><th class="num">Konto</th></tr></thead>
+        <thead><tr>${team ? '' : '<th aria-label="Angemeldet"><span class="long">Angemeldet</span><span class="short">✓</span></th>'}<th>Name</th><th>Verein</th><th>Alter</th><th>T-Shirt</th><th class="num">Konto</th></tr></thead>
         <tbody id="bayList"></tbody>
       </table></div>
     </div>
@@ -174,23 +181,23 @@ async function renderBayAirn() {
     const list = participants.filter(p => (!bayState.func || p.func === bayState.func) && (!q || norm(p.name + ' ' + (p.group || '')).includes(q)));
     document.getElementById('bayList').innerHTML = list.length ? list.map(p => {
       const a = accounts.get(p.id), band = bayBand(p.age);
-      return `<tr class="${p.checkedIn ? 'in' : ''}" data-id="${p.id}">
-        <td><input type="checkbox" ${p.checkedIn ? 'checked' : ''} aria-label="${esc(p.name)} angemeldet"></td>
+      return `<tr class="${!team && p.checkedIn ? 'in' : ''}" data-id="${p.id}">
+        ${team ? '' : `<td><input type="checkbox" ${p.checkedIn ? 'checked' : ''} aria-label="${esc(p.name)} angemeldet"></td>`}
         <td><button class="link">${esc(p.name)}</button>${p.func && p.func !== 'Teilnehmer' ? `<span class="muted">${esc(p.func)}</span>` : ''}</td>
         <td>${esc(p.group || '–')}</td>
         <td>${band ? `<span class="band ${band.css}" title="Armband ${band.name}">${esc(p.age)}</span>` : '<span class="muted" title="Alter fehlt">?</span>'}</td>
         <td>${p.tshirt ? esc(p.size || 'ja, Größe?') : '–'}</td>
         <td class="num"><span class="saldo ${saldoClass(a.saldo)}">${saldoText(a.saldo)}</span></td>
       </tr>`;
-    }).join('') : `<tr><td colspan="6" class="muted">${participants.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer. Leg sie mit „＋ Teilnehmer“ an oder importiere eine Excel-Liste.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="muted">${participants.length ? 'Niemand gefunden.' : `Noch keine ${team ? 'Funktionäre' : 'Teilnehmer'}. Leg sie mit „＋ ${one}“ an oder importiere eine Excel-Liste.`}</td></tr>`;
   };
-  const showIn = () => { document.getElementById('bayIn').textContent = `${participants.filter(p => p.checkedIn).length} von ${participants.length}`; };
+  const showIn = () => { document.getElementById('bayIn').textContent = team ? participants.length : `${participants.filter(p => p.checkedIn).length} von ${participants.length}`; };
   drawList();
   showIn();
   const rowOf = ev => { const tr = ev.target.closest('tr[data-id]'); return [tr, participants.find(p => p.id === tr?.dataset.id)]; };
   document.getElementById('bayList').addEventListener('click', ev => {
     const [, p] = rowOf(ev);
-    if (p && !ev.target.closest('td:first-child')) openBayParticipant(p);
+    if (p && (team || !ev.target.closest('td:first-child'))) openBayParticipant(p);
   });
   document.getElementById('bayList').addEventListener('change', async ev => {
     const [tr, p] = rowOf(ev);
@@ -213,13 +220,13 @@ async function renderBayAirn() {
     ev.target.value = '';
     if (!file) return;
     try {
-      const res = await importBayRows(await Sheet.readFile(file, /teilnehm|anmeld|bayairn|liste/i), participants);
+      const res = await importBayRows(await Sheet.readFile(file, /teilnehm|anmeld|bayairn|liste/i), ctx.participants);
       toast(`Import: ${res.added} neu, ${res.skipped} schon vorhanden`);
       if (res.noLast) alert(`${res.noLast} Zeile(n) ohne Nachnamen wurden übersprungen. Bitte in der Liste Vor- und Nachnamen ergänzen und erneut importieren.`);
       renderBayAirn();
     } catch (e) { alert('Import fehlgeschlagen: ' + e.message); }
   });
-  document.getElementById('bayBulk').addEventListener('click', () => openBayBulk(participants, funcs));
+  document.getElementById('bayBulk').addEventListener('click', () => openBayBulk(ctx.participants, BAY_FUNCS));
   document.getElementById('bayToDrinks')?.addEventListener('click', () => openBayToDrinks(ctx));
   document.getElementById('bayExport').addEventListener('click', () => bayExport(ctx, accounts));
   document.getElementById('bayReset').addEventListener('click', () => openBayReset(ctx, accounts));
@@ -227,19 +234,19 @@ async function renderBayAirn() {
 
 // ---------- Teilnehmer anlegen / bearbeiten, mit Konto ----------
 async function openBayParticipant(p) {
-  const isNew = !p;
+  const isNew = !p, team = bayTeam();
   const [ctx, program] = await Promise.all([loadBay(), loadPg(dayKey(new Date()))]);
   const wish = { id: p?.id || 'neu', wishes: p?.wishes || [], wishPlane: p?.wishPlane || '' };
-  const funcs = [...new Set([...BAY_FUNCS, ...ctx.participants.map(x => x.func).filter(Boolean)])];
+  const funcs = isNew ? BAY_FUNCS.filter(func => (team ? canServe : signsUp)({ func })) : [...new Set([...BAY_FUNCS, ...ctx.participants.map(x => x.func).filter(Boolean)])];
   const groups = [...new Set(ctx.participants.map(x => x.group).filter(Boolean))].sort();
   const acc = isNew ? null : bayAccount(p, ctx);
-  const d = p || { name: '', group: '', age: '', func: 'Teilnehmer', tshirt: false, size: '', note: '' };
+  const d = p || { name: '', group: '', age: '', func: team ? '' : 'Teilnehmer', tshirt: false, size: '', note: '' };
   const nm = splitName(d);
   const linked = isNew ? [] : ctx.persons.filter(x => x.participantId === p.id);
 
   const modal = openModal(`
     <div class="modal-head">
-      <div class="grow"><h2>${isNew ? 'Neuer Teilnehmer' : esc(p.name)}</h2>
+      <div class="grow"><h2>${isNew ? `Neuer ${team ? 'Funktionär' : 'Teilnehmer'}` : esc(p.name)}</h2>
         ${acc ? `<span class="saldo ${saldoClass(acc.saldo)}">${saldoText(acc.saldo)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
@@ -255,11 +262,11 @@ async function openBayParticipant(p) {
       </div>
       <div class="row">
         <div><label for="bFunc">Funktion</label>
-          <select id="bFunc">${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
+          <select id="bFunc" required>${isNew && team ? '<option value="">— bitte wählen —</option>' : ''}${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
           <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
-      <h3 class="sub-title">Programmwünsche</h3>
-      ${wishFields(wish, program)}
+      <div id="bWishes"><h3 class="sub-title">Programmwünsche</h3>
+      ${wishFields(wish, program)}</div>
       <div class="row" style="align-items:center">
         <div><label class="check" style="margin-top:22px"><input type="checkbox" id="bShirt" ${d.tshirt ? 'checked' : ''}> T-Shirt gewünscht</label></div>
         <div id="bSizeBox"><label for="bSize">Größe</label>
@@ -302,6 +309,9 @@ async function openBayParticipant(p) {
   $('bShirt').addEventListener('change', toggleSize);
   toggleSize();
   bindWishes($('bayForm'), [wish], program, x => x); // gespeichert wird erst mit dem Formular
+  const showWishes = () => { $('bWishes').hidden = !$('bFunc').value || !signsUp({ func: $('bFunc').value }); };
+  $('bFunc').addEventListener('change', showWishes);
+  showWishes();
   if (isNew) $('bFirst').focus();
 
   $('bayForm').addEventListener('submit', async ev => {
@@ -317,7 +327,7 @@ async function openBayParticipant(p) {
     const rec = await DB.save('bayParticipant', {
       ...(p || {}), name, firstName, lastName, group: $('bGroup').value.trim(), age: ageVal === '' ? '' : Math.max(0, parseInt(ageVal, 10) || 0),
       func: $('bFunc').value.trim(), tshirt: $('bShirt').checked, size: $('bShirt').checked ? $('bSize').value : '',
-      note: $('bNote').value.trim(), wishes: wish.wishes, wishPlane: wish.wishPlane,
+      note: $('bNote').value.trim(), wishes: $('bWishes').hidden ? [] : wish.wishes, wishPlane: $('bWishes').hidden ? '' : wish.wishPlane,
     });
     toast(isNew ? `${name} angelegt` : 'Gespeichert');
     if (isNew) { closeModal(); renderBayAirn(); } else openBayParticipant(rec);
@@ -444,7 +454,7 @@ function openBayBulk(participants, funcs) {
       <div class="chips" id="blkQuick">${BAY_QUICK.kosten.map(t => `<button type="button" class="chip">${t}</button>`).join('')}</div>
       <label for="blkWho">Für wen?</label>
       <select id="blkWho">
-        <option value="all">Alle Teilnehmer</option>
+        <option value="all">Alle (Teilnehmer und Funktionäre)</option>
         <option value="shirt">Alle mit T-Shirt</option>
         ${funcs.map(f => `<option value="f:${esc(f)}">Funktion: ${esc(f)}</option>`).join('')}
       </select>
@@ -560,7 +570,7 @@ function openBayToDrinks(ctx) {
 
 function bayExport(ctx, accounts) {
   downloadCsv('bayairn_teilnehmer.csv', ['Vorname', 'Nachname', 'Verein', 'Alter', 'Armband', 'Angemeldet', 'Funktion', 'T-Shirt', 'Größe', 'Saldo € (offen +)', 'Notiz'],
-    ctx.participants.map(p => [splitName(p).first, splitName(p).last, p.group || '', p.age === '' || p.age == null ? '' : Number(p.age), bayBand(p.age)?.name || '', p.checkedIn ? 'ja' : 'nein', p.func || '',
+    ctx.participants.map(p => [splitName(p).first, splitName(p).last, p.group || '', p.age === '' || p.age == null ? '' : Number(p.age), bayBand(p.age)?.name || '', signsUp(p) ? p.checkedIn ? 'ja' : 'nein' : '', p.func || '',
       p.tshirt ? 'ja' : 'nein', p.size || '', accounts.get(p.id).saldo, p.note || '']));
 }
 
@@ -568,9 +578,9 @@ function bayExport(ctx, accounts) {
 function openBayReset(ctx, accounts) {
   const word = 'ZURÜCKSETZEN';
   const modal = openModal(`
-    <div class="modal-head"><div class="grow"><h2>Liste zurücksetzen</h2></div>
+    <div class="modal-head"><div class="grow"><h2>Beide Listen zurücksetzen</h2></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
-    <p>Damit werden <strong>alle ${ctx.participants.length} Teilnehmer</strong> und <strong>${ctx.bookings.length} Kontobuchungen</strong>
+    <p>Damit werden <strong>alle ${ctx.participants.length} Teilnehmer und Funktionäre</strong> und <strong>${ctx.bookings.length} Kontobuchungen</strong>
     gelöscht – auf allen Geräten. Die Getränkevergabe bleibt unverändert.</p>
     <p>Lade vorher am besten den Excel-Export herunter.</p>
     <button class="btn" id="rsExport">⬇ Excel-Export herunterladen</button>
@@ -587,7 +597,7 @@ function openBayReset(ctx, accounts) {
     for (const b of ctx.bookings) await DB.remove(b);
     for (const p of ctx.participants) await DB.remove(p);
     closeModal();
-    toast('Teilnehmerliste zurückgesetzt');
+    toast('Listen zurückgesetzt');
     renderBayAirn();
   });
 }

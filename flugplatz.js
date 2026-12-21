@@ -77,6 +77,7 @@ async function renderBayPlatz() {
       <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a> (CC BY 4.0), bearbeitet</p>
     <div class="action-row fp-links">
       <a class="btn primary" href="#/bayairn/anmeldung">📝 Anmeldung (Casino)</a>
+      <a class="btn primary" href="#/bayairn/anmeldung/funktionaere">👷 Funktionäre</a>
       <a class="btn primary" href="#/bayairn/programm">🎯 Programm</a>
       <a class="btn primary" href="#/bayairn/startliste">🛫 Startliste (Bahn)</a>
       <a class="btn primary" href="#/bayairn/flugzeuge">✈️ Flugzeuge (Obere Halle)</a>
@@ -136,7 +137,7 @@ async function openFpArea(id, edit) {
         <div><label for="fpTo">Bis</label><input id="fpTo" type="time" required value="${edit?.to || ''}"></div>
       </div>
       <label for="fpPick">${l.who}</label>
-      ${staff.length ? '<select id="fpPick"></select>' : '<p class="muted">Noch niemand kann eingeteilt werden. Gib den Leuten in der <a href="#/bayairn/anmeldung">Anmeldung</a> eine andere Funktion als „Teilnehmer“.</p>'}
+      ${staff.length ? '<select id="fpPick"></select>' : '<p class="muted">Noch niemand kann eingeteilt werden. Leg die Leute zuerst bei den <a href="#/bayairn/anmeldung/funktionaere">Funktionären</a> an.</p>'}
       <div class="chips" id="fpChosen"></div>`}
       <label for="fpNote">Notiz (optional)</label>
       <input id="fpNote" maxlength="200" autocomplete="off" value="${esc(edit?.note || '')}" placeholder="${l.note}">
