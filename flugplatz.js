@@ -158,8 +158,8 @@ async function openFpArea(id, edit) {
   const draw = () => {
     $('fpChosen').innerHTML = chosen.map(x => `<button type="button" class="chip" data-p="${x}" aria-label="${esc(people.find(p => p.id === x).name)} entfernen">${busy(x) ? '⛔ ' : ''}${esc(people.find(p => p.id === x).name)} ✕</button>`).join('');
     if ($('fpPick')) $('fpPick').innerHTML = '<option value="">— Person hinzufügen —</option>' + staff.filter(p => !chosen.includes(p.id)).map(p => {
-      const d = busy(p.id);
-      return `<option value="${p.id}" ${d ? 'disabled' : ''}>${esc(p.name)} (${esc(d ? `${dutyTitle(d)}, ${d.from}–${d.to}` : p.func)})</option>`;
+      const d = busy(p.id), day = dayLines({ ...ctx, duties: ctx.duties.filter(x => x.id !== edit?.id) }, p, $('fpDate').value).map(x => `${x.when} ${x.what}`);
+      return `<option value="${p.id}" ${d ? 'disabled' : ''}>${esc(p.name)} (${esc(d ? `${dutyTitle(d)}, ${d.from}–${d.to}` : [p.func, ...day].join(' · '))})</option>`;
     }).join('');
   };
   if (!l.place) {

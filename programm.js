@@ -181,11 +181,16 @@ async function renderProgramm() {
   const dutyText = d => `${dutyTitle(d)}, ${d.from}–${d.to}`;
   const at = (st, pl = '') => people.filter(p => here(p)?.st === st && (here(p).pl || '') === pl);
   const chip = p => {
-    const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot);
+    const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot), others = dayOf(p, ctx.slots.filter(s => s !== slot));
     const today = slot.from ? [] : ctx.duties.filter(d => d.date === pg.day && d.people?.includes(p.id));
     return `<button class="pg-chip ${pg.pick === p.id ? 'picked' : ''}" data-p="${p.id}" aria-pressed="${pg.pick === p.id}">
-      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) && (!it.pl || !p.wishPlane || it.pl === p.wishPlane) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}</button>`;
+      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) && (!it.pl || !p.wishPlane || it.pl === p.wishPlane) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}${others ? `<small>${esc(others)}</small>` : ''}</button>`;
   };
+  // Wo die Person an diesem Tag schon eingeteilt ist
+  const dayOf = (p, slots = ctx.slots) => slots.filter(s => items.get(p.id)[s.id]).map(s => {
+    const it = items.get(p.id)[s.id], pl = ctx.planes.find(x => x.id === it.pl);
+    return `${s.from || s.name}: ${pl ? planeName(pl) : ctx.stations.find(x => x.id === it.st).name}`;
+  }).join(' · ');
   const zone = (st, pl, list, empty) => `<div class="pg-zone" data-st="${st}" data-pl="${pl}">${list.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>`;
   const count = (n, cap) => `<span class="num ${n > cap ? 'pg-over' : 'muted'}">${n} / ${cap}</span>`;
   const todays = ctx.starts.filter(f => f.date === pg.day && f.start).length;
@@ -202,7 +207,8 @@ async function renderProgramm() {
       </div>
       <div class="chips" role="group" aria-label="Runde">${ctx.slots.map(s => `<button class="chip ${s.id === pg.slot ? 'active' : ''}" data-slot="${s.id}">${s.label}</button>`).join('')}</div>
       <p class="muted" style="margin:10px 0 0">Person auf eine Station ziehen (am Handy kurz gedrückt halten) – oder erst die Person, dann die Station antippen.
-        📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch, 🕘 ein Dienst an diesem Tag.</p>
+        📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch, 🕘 ein Dienst an diesem Tag.
+        Unter dem Namen steht, wo die Person in den anderen Runden eingeteilt ist.</p>
     </div>
     ${people.length ? `<div id="pgBoard">
       <div class="card"><div class="card-head"><h2>Noch frei (${pool.length})</h2></div>${zone('', '', pool, 'Alle sind verteilt.')}
@@ -215,7 +221,7 @@ async function renderProgramm() {
         <div class="card"><div class="card-head"><h2>${esc(st.name)}</h2>${count(at(st.id).length, st.capacity)}</div>
           ${placeName(st) || st.note ? `<p class="muted">${[placeName(st), st.note].filter(Boolean).map(esc).join(' · ')}</p>` : ''}${zone(st.id, '', at(st.id), 'frei')}</div>`).join('')}</div>
     </div>` : '<div class="card"><p style="margin:0">Noch keine Teilnehmer. <a href="#/bayairn/anmeldung">Zur Anmeldung</a></p></div>'}
-    ${picked ? `<div class="pg-bar"><strong class="grow">${esc(picked.name)}</strong><button class="btn small" id="pgPlan">Plan &amp; Wünsche</button><button class="btn small" id="pgUnpick">Abbrechen</button></div>` : ''}`;
+    ${picked ? `<div class="pg-bar"><span class="grow"><strong>${esc(picked.name)}</strong><small>${esc(dayOf(picked) || 'an diesem Tag noch nicht eingeteilt')}</small></span><button class="btn small" id="pgPlan">Plan &amp; Wünsche</button><button class="btn small" id="pgUnpick">Abbrechen</button></div>` : ''}`;
 
   const $ = id => document.getElementById(id);
   bindPgDay(renderProgramm);
