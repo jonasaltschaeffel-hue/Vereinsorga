@@ -2,7 +2,7 @@
 // bayDuty {area, skill, task, note, date, from, to, need, shifts: [{id (Teilnehmer), from, to}]}   Dienst, geplant in dienstplan.js (früher people: [IDs] für die ganze Zeit); liegt „to“ vor „from“, endet er am nächsten Tag
 //         {area, task, note, who}   Stellplatz (Listen mit „place“), ohne Zeit
 // bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
-// bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen]}
+// bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen], times: [{name, date, from, to}]}   times = wann ein zugewiesener Pilot fliegt und für alles andere gesperrt ist
 // Recht: „bayairn“.
 
 const fpArea = id => FP_AREAS.find(a => a.id === id);
@@ -48,9 +48,17 @@ const shiftsOf = d => (d.shifts || (d.people || []).map(id => ({ id, from: d.fro
 // „Nicht besetzt“ steht wie eine Person im Dienst: in dieser Zeit wird niemand gebraucht
 const NOBODY = { id: 'niemand', name: 'Nicht besetzt' };
 const dutyWho = (d, people) => shiftsOf(d).sort(byDuty).map(s => { const p = people.find(x => x.id === s.shift.id); return p && p.name + (s.from === d.from && s.to === d.to ? '' : ` ${s.from}–${s.to}`); }).filter(Boolean).join(', ') || d.who || '';
-const dutyTitle = d => `${FP_LISTS[fpArea(d.area)?.list]?.title || 'Dienst'}: ${d.task}`;
+const dutyTitle = d => d.plane ? `✈️ ${d.task}` : `${FP_LISTS[fpArea(d.area)?.list]?.title || 'Dienst'}: ${d.task}`;
 // Der Dienst, der eine Person in dieser Zeit sperrt
 const dutyAt = (duties, pid, x) => duties.find(d => d.date && d.people?.includes(pid) && overlaps(d, x));
+// Zugewiesene Flugzeiten sehen aus wie Dienste, damit sie überall sperren und in den Plänen stehen; nur solange das Flugzeug fliegt
+const planeShifts = (planes, people) => planes.filter(p => p.flies).flatMap(p => (p.times || []).flatMap(({ name, date, from, to }) => {
+  const who = p.pilots.some(n => norm(n) === norm(name)) && people.find(x => norm(x.name) === norm(name));
+  return who ? [{ id: `flug-${p.id}`, plane: p.id, shift: { id: who.id }, people: [who.id], date, from, to, task: `Pilot auf ${planeName(p)}`, area: '', createdAt: '' }] : [];
+}));
+const flightTime = t => `${shortDay(t.date)} ${t.from}–${t.to}`;
+// Zuweisungen eines Flugzeugs: je Zeit ein Eintrag, Piloten ohne Zeit nur mit Namen
+const pilotEntries = (pilots, times) => pilots.flatMap(name => { const own = times.filter(t => norm(t.name) === norm(name)).sort((a, b) => (a.date + a.from).localeCompare(b.date + b.from)); return own.length ? own : [{ name }]; });
 const participantOptions = list => `<datalist id="fpPeople">${list.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>`;
 
 async function renderBayPlatz() {
@@ -174,7 +182,7 @@ async function renderFlugzeuge() {
         <button class="btn primary" id="plNew">＋ Flugzeug</button></div>
       <ul class="list">${planes.map(p => `<li>
         <button class="fp-row grow" data-id="${p.id}"><span class="grow"><strong>${esc(planeName(p))}</strong>
-          <span class="muted">${p.twoSeat ? 'Doppelsitzer' : 'Einsitzer'} · ${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${p.pilots.map(esc).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
+          <span class="muted">${p.twoSeat ? 'Doppelsitzer' : 'Einsitzer'} · ${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${pilotEntries(p.pilots, p.times || []).map(t => esc(t.name + (t.date ? ` (${flightTime(t)})` : ''))).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
         <button class="btn small ${p.flies ? 'primary' : ''}" data-flies="${p.id}" aria-pressed="${!!p.flies}">${p.flies ? '✓ Fliegt' : 'Fliegt nicht'}</button>
       </li>`).join('') || '<li><span class="muted">Noch keine Flugzeuge. Leg das erste mit „＋ Flugzeug“ an.</span></li>'}</ul>
     </div>`;
@@ -190,9 +198,9 @@ async function renderFlugzeuge() {
 }
 
 async function openPlane(p) {
-  const [people, planes] = await Promise.all([DB.all('bayParticipant'), DB.all('bayPlane')]);
-  people.sort(byName);
+  const [ctx, planes] = await Promise.all([loadPg(dayKey(new Date())), DB.all('bayPlane')]), { people } = ctx;
   const pilots = [...(p?.pilots || [])];
+  let times = [...(p?.times || [])];
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>${p ? esc(planeName(p)) : 'Neues Flugzeug'}</h2></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
@@ -206,8 +214,13 @@ async function openPlane(p) {
       <label class="check"><input type="checkbox" id="plTwo" ${!p || p.twoSeat ? 'checked' : ''}> Doppelsitzer (jeder kann mitfliegen)</label>
       <label for="plSeats">Personen je Programmrunde</label><input id="plSeats" type="number" min="1" max="50" required inputmode="numeric" value="${p ? planeSeats(p) : 2}" style="width:110px">
       <label for="plPilot">Zugewiesene Piloten</label>
-      <div class="row"><input id="plPilot" list="fpPeople" maxlength="80" autocomplete="off" placeholder="Name eingeben oder auswählen">
-        <button class="btn shrink" type="button" id="plAdd">Hinzufügen</button></div>${participantOptions(people)}
+      <input id="plPilot" list="fpPeople" maxlength="80" autocomplete="off" placeholder="Name eingeben oder auswählen">${participantOptions(people)}
+      <div class="row">
+        <div><label for="plDay">Tag (optional)</label><input id="plDay" type="date"></div>
+        <div><label for="plFrom">Von</label><input id="plFrom" type="time"></div>
+        <div><label for="plTo">Bis</label><input id="plTo" type="time"></div>
+        <button class="btn shrink" type="button" id="plAdd">Hinzufügen</button></div>
+      <p class="muted" style="margin:8px 0">Mit Tag und Uhrzeit ist die Person in dieser Zeit für alles andere gesperrt. Mehrere Zeiten einzeln hinzufügen.</p>
       <div class="chips" id="plPilots"></div>
       <p class="form-error" hidden></p>
       <div class="modal-actions">
@@ -217,26 +230,44 @@ async function openPlane(p) {
       </div>
     </form>`);
   const $ = id => modal.querySelector('#' + id);
-  const draw = () => { $('plPilots').innerHTML = pilots.map((n, i) => `<button type="button" class="chip" data-i="${i}" aria-label="${esc(n)} entfernen">${esc(n)} ✕</button>`).join('') || '<span class="muted">Noch niemand zugewiesen.</span>'; };
+  const draw = () => { $('plPilots').innerHTML = pilotEntries(pilots, times).map((t, i) => { const text = esc(t.name + (t.date ? ` · ${flightTime(t)}` : '')); return `<button type="button" class="chip" data-i="${i}" aria-label="${text} entfernen">${text} ✕</button>`; }).join('') || '<span class="muted">Noch niemand zugewiesen.</span>'; };
+  const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = !msg; return !msg; };
+  // Was die Person in dieser Zeit schon hat; dieses Flugzeug selbst zählt nicht
+  const clash = t => { const who = people.find(x => norm(x.name) === norm(t.name)); return who && dutyClash(ctx, who, t, s => s.id === `flug-${p?.id}`); };
+  // true, wenn nichts Falsches in den Feldern steht
   const add = () => {
-    const n = $('plPilot').value.trim();
-    if (n && !pilots.some(x => norm(x) === norm(n))) pilots.push(n);
-    $('plPilot').value = '';
+    const name = $('plPilot').value.trim(), t = { name, date: $('plDay').value, from: $('plFrom').value, to: $('plTo').value }, timed = t.date || t.from || t.to;
+    if (!name) return err(timed ? 'Bitte den Piloten zu dieser Zeit eintragen.' : '');
+    if (timed && !(t.date && t.from && t.to)) return err('Bitte Tag, Von und Bis eintragen oder alles leer lassen.');
+    if (timed && t.to <= t.from) return err('Das Ende muss nach dem Beginn liegen.');
+    const other = timed && (clash(t) || times.filter(x => norm(x.name) === norm(name)).filter(x => overlaps(x, t)).map(x => `dieses Flugzeug, ${x.from}–${x.to}`)[0]);
+    if (other) return err(`${name} ist am ${shortDay(t.date)} da schon eingeteilt: ${other}.`);
+    if (!pilots.some(x => norm(x) === norm(name))) pilots.push(name);
+    if (timed) times.push(t);
+    for (const id of ['plPilot', 'plDay', 'plFrom', 'plTo']) $(id).value = '';
     draw();
+    return err('');
   };
   draw();
   if (!p) $('plName').focus();
-  $('plAdd').addEventListener('click', () => { add(); $('plPilot').focus(); });
+  $('plAdd').addEventListener('click', () => { if (add()) $('plPilot').focus(); });
   $('plPilot').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
-  $('plPilots').addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (c) { pilots.splice(+c.dataset.i, 1); draw(); } });
+  $('plPilots').addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (!c) return;
+    const t = pilotEntries(pilots, times)[c.dataset.i];
+    times = times.filter(x => x !== t);
+    if (!times.some(x => norm(x.name) === norm(t.name))) pilots.splice(pilots.findIndex(n => norm(n) === norm(t.name)), 1);
+    draw();
+  });
   $('plForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    add(); // noch nicht hinzugefügten Namen mitnehmen
-    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, twoSeat: $('plTwo').checked, perRound: Math.max(1, parseInt($('plSeats').value, 10) || 1), flies: $('plFlies').checked, pilots };
-    const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
+    if (!add()) return; // noch nicht hinzugefügten Piloten mitnehmen
+    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, twoSeat: $('plTwo').checked, perRound: Math.max(1, parseInt($('plSeats').value, 10) || 1), flies: $('plFlies').checked, pilots, times };
     if (!rec.name) return err('Bitte das Muster eintragen.');
     // Startliste und Zuweisung finden das Flugzeug über den Namen
     if (planes.some(x => x.id !== p?.id && norm(planeName(x)) === norm(planeName(rec)))) return err('Dieses Flugzeug gibt es schon. Bitte mit dem Kennzeichen unterscheiden.');
+    // Flog das Flugzeug zwischendurch nicht, kann die Person inzwischen etwas anderes haben
+    const taken = rec.flies && times.find(clash);
+    if (taken) return err(`${taken.name} ist am ${shortDay(taken.date)} da schon eingeteilt: ${clash(taken)}.`);
     await DB.save('bayPlane', rec);
     closeModal();
     toast('Gespeichert');

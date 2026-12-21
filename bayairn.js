@@ -242,6 +242,7 @@ async function openBayParticipant(p) {
   const acc = isNew ? null : bayAccount(p, ctx);
   const d = p || { name: '', group: '', age: '', func: team ? '' : 'Teilnehmer', tshirt: false, size: '', note: '' };
   const nm = splitName(d);
+  const days = isNew ? [] : personDays(program, p), entries = days.reduce((n, [, l]) => n + l.filter(x => !x.frame).length, 0);
   const linked = isNew ? [] : ctx.persons.filter(x => x.participantId === p.id);
 
   const modal = openModal(`
@@ -250,6 +251,9 @@ async function openBayParticipant(p) {
         ${acc ? `<span class="saldo ${saldoClass(acc.saldo)}">${saldoText(acc.saldo)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
+    ${isNew ? '' : `<details class="bay-plan"><summary>🗓 Dienstplan <span class="muted">${entries ? `${entries} ${entries === 1 ? 'Eintrag' : 'Einträge'}` : 'noch nichts eingeteilt'}</span></summary>
+      ${daysHtml(days)}
+      <button class="btn" type="button" id="bPlan" ${days.length ? '' : 'disabled'}>🖨 Drucken / PDF</button></details>`}
     <form id="bayForm" class="ev-form">
       <div class="row">
         <div><label for="bFirst">Vorname</label><input id="bFirst" required maxlength="40" value="${esc(nm.first)}" autocomplete="off"></div>
@@ -308,6 +312,7 @@ async function openBayParticipant(p) {
   modal.classList.add('wide');
 
   const $ = id => modal.querySelector('#' + id);
+  $('bPlan')?.addEventListener('click', () => printPlans(program, [p], days.map(([d]) => d)));
   const toggleSize = () => { $('bSizeBox').style.visibility = $('bShirt').checked ? 'visible' : 'hidden'; };
   $('bShirt').addEventListener('change', toggleSize);
   toggleSize();

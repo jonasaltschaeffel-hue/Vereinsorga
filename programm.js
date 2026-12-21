@@ -34,7 +34,7 @@ async function loadPg(date) {
   const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id, from = '', to = '' }, i) =>
     ({ id, from, to, name: `Runde ${i + 1}`, label: `Runde ${i + 1}${from && ` · ${from}–${to}`}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
-  const shifts = duties.filter(d => d.date).flatMap(shiftsOf).filter(s => [NOBODY, ...people].some(p => p.id === s.shift.id)).sort(byDuty);
+  const shifts = duties.filter(d => d.date).flatMap(shiftsOf).filter(s => [NOBODY, ...people].some(p => p.id === s.shift.id)).concat(planeShifts(planes, people)).sort(byDuty);
   const frames = recs.filter(r => r.kind === 'frame' && !r.deleted).sort(byDuty);
   const ctx = { date, people, frames, planes: flying, starts, duties, shifts, stations, days, slotsOf, slots: slotsOf(date),
     // Ins Programm kommen nur Teilnehmer; Pläne von Leuten, die inzwischen Funktionäre sind, zählen nicht
@@ -420,18 +420,21 @@ function dayLines(ctx, p, date) {
   return lines.sort((a, b) => a.from.localeCompare(b.from));
 }
 
+const personDays = (ctx, p) => planDays(ctx).map(d => [d, dayLines(ctx, p, d)]).filter(([, l]) => l.length);
+const daysHtml = days => days.map(([d, l]) => `<h3 class="sub-title">${dayLabel(d)}</h3><ul class="list">${l.map(x => `<li><span class="num">${x.when}</span>
+      <span class="grow"><strong>${esc(x.what)}</strong>${x.more ? `<br><span class="muted">${esc(x.more)}</span>` : ''}</span></li>`).join('')}</ul>`).join('');
+
 async function openPersonPlan(id, onClose) {
   const ctx = await loadPg(pg.day), p = ctx.people.find(x => x.id === id);
   if (!p) return;
-  const days = planDays(ctx).map(d => [d, dayLines(ctx, p, d)]).filter(([, l]) => l.length);
+  const days = personDays(ctx, p);
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>${esc(p.name)}</h2>${p.group ? `<span class="muted">${esc(p.group)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <h3 class="sub-title">Programmwünsche</h3>${wishFields(p, ctx)}
-    ${days.map(([d, l]) => `<h3 class="sub-title">${dayLabel(d)}</h3><ul class="list">${l.map(x => `<li><span class="num">${x.when}</span>
-      <span class="grow"><strong>${esc(x.what)}</strong>${x.more ? `<br><span class="muted">${esc(x.more)}</span>` : ''}</span></li>`).join('')}</ul>`).join('')
+    ${daysHtml(days)
       || '<h3 class="sub-title">Programm</h3><p class="muted">Noch nichts geplant.</p>'}
-    <div class="modal-actions"><span class="grow"></span><button class="btn" id="ppPrint" ${days.length ? '' : 'disabled'}>🖨 Drucken</button><button class="btn primary" data-close>Fertig</button></div>`, { onClose });
+    <div class="modal-actions"><span class="grow"></span><button class="btn" id="ppPrint" ${days.length ? '' : 'disabled'}>🖨 Drucken / PDF</button><button class="btn primary" data-close>Fertig</button></div>`, { onClose });
   bindWishes(modal, [p], ctx);
   modal.querySelector('#ppPrint').addEventListener('click', () => printPlans(ctx, [p], days.map(([d]) => d)));
 }
@@ -441,8 +444,11 @@ function printPlans(ctx, people, days) {
   const blocks = people.map(p => [p, days.map(d => [d, dayLines(ctx, p, d)]).filter(([, l]) => l.length)])
     .filter(([p, list]) => signsUp(p) ? list.length : list.some(([, l]) => l.some(x => !x.frame)));
   if (!blocks.length) return toast('Es ist noch niemand eingeteilt');
+  // Der Seitentitel wird beim Speichern als PDF der Dateiname. Zurück erst beim Weiterblättern: iPads melden „afterprint“ zu früh
+  document.title = blocks.length === 1 ? `Dienstplan ${blocks[0][0].name}` : 'Dienstpläne BayAirn';
+  addEventListener('hashchange', () => { document.title = 'Vereinsorga'; }, { once: true });
   printNow(`<div class="wa-print">${blocks.map(([p, list]) => `<section class="pg-sheet">
-    <h1>${esc(p.name)}</h1><p>${['Programmübersicht BayAirn', p.group, p.age !== '' && p.age != null ? `Armband ${bayBand(p.age).name}` : ''].filter(Boolean).map(esc).join(' · ')}</p>
+    <h1>${esc(p.name)}</h1><p>${[signsUp(p) ? 'Programmübersicht BayAirn' : 'Dienstplan BayAirn', p.group, p.age !== '' && p.age != null ? `Armband ${bayBand(p.age).name}` : ''].filter(Boolean).map(esc).join(' · ')}</p>
     ${list.map(([d, l]) => `<h2>${dayLabel(d)}</h2><table><tbody>${l.map(x => `<tr><td style="width:90px"><b>${x.when}</b></td><td style="width:45%">${esc(x.what)}</td><td>${esc(x.more)}</td></tr>`).join('')}</tbody></table>`).join('')}
   </section>`).join('')}</div>`);
 }

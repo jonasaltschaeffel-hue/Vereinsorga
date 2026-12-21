@@ -133,13 +133,14 @@ async function renderDienstplan() {
 
   view.innerHTML = `
     <div class="card dp-top"><span class="grow">${!duties.length ? '<span class="muted">Noch kein Bedarf eingetragen.</span>' : all.length ? `<strong>${all.length} ${all.length === 1 ? 'Lücke' : 'Lücken'}</strong> <span class="muted">noch zu besetzen</span>` : '<strong>✓ Alles besetzt</strong>'}</span>
-      <button class="btn primary" id="dpNew">＋ Bedarf</button></div>
+      <button class="btn" id="dpPrint" ${staff.length ? '' : 'disabled'}>🖨 Alle Pläne</button><button class="btn primary" id="dpNew">＋ Bedarf</button></div>
     <div class="dp-layout" id="dpBoard">
       <div class="dp-needs">${groups.map(card).join('') || '<div class="card"><p style="margin:0">Wann brauchst du wen? Leg mit „＋ Bedarf“ Aufgabe, Tage und Uhrzeit fest.</p></div>'}</div>
       <aside class="card dp-pool pg-zone" data-d="" aria-label="Freie Funktionäre">${sel ? `<button class="pg-chip dp-off" data-p="${NOBODY.id}">🚫 ${NOBODY.name}<small>Hier wird niemand gebraucht</small></button>` : ''}<h2>Freie Funktionäre</h2>${pool}</aside>
     </div>`;
 
   const board = document.getElementById('dpBoard');
+  document.getElementById('dpPrint').addEventListener('click', () => printPlans(ctx, staff, planDays(ctx)));
   document.getElementById('dpNew').addEventListener('click', () => openNeed(null, {}, renderDienstplan));
   const plan = (pid, d, gap, old) => openShift(ctx, personOf(ctx, pid), d, groupOf(d), gap, old);
   const drop = async (pid, z, chip, x) => {

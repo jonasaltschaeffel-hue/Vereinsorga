@@ -497,6 +497,10 @@ main:has(.dp-layout) { max-width: 1250px; }
 }
 .pg-sheet:not(:last-child) { break-after: page; }
 
+.bay-plan { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.bay-plan summary { cursor: pointer; font-weight: 600; }
+.bay-plan .btn { margin-top: 12px; }
+
 /* 3D-Flugplatz */
 .fp-map {
   position: relative; overflow: hidden; height: clamp(340px, 68vh, 760px); width: min(1400px, 100vw - 32px); left: 50%; transform: translateX(-50%);
