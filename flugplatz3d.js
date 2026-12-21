@@ -28,8 +28,8 @@ const FP_AREAS = [
   { id: 'vorfeld', name: 'Vorfeld Untere Halle', desc: 'Geteerter Bereich vor der Halle', color: '#19b5b0', at: [950, 973], link: '#/bayairn/programm',
     poly: [[974,953],[952,962],[932,969],[925,980],[937,988],[962,987],[984,974]] },
   // Fahrzeuge: „at“ ist der Standplatz
-  { id: 'seilwinde', list: 'winde', name: 'Winde', desc: 'Zieht in Startrichtung 23', color: '#7c8cff', at: [326, 1188], up: 7 },
-  { id: 'flugleitung', list: 'leitung', name: 'Flugleitung', desc: 'Im orangen VW-Bus', color: '#ff7a1a', at: [1227, 479], up: 7 },
+  { id: 'seilwinde', list: 'winde', name: 'Winde', desc: 'Zieht in Startrichtung 23', color: '#7c8cff', at: [-645, 1998], up: 7 },
+  { id: 'flugleitung', list: 'leitung', name: 'Flugleitung', desc: 'Im orangen VW-Bus', color: '#ff7a1a', at: [1269, 477], up: 7 },
   { id: 'seilrueckholer', list: 'seil', name: 'Seilrückholer', desc: 'Auto vor dem Stadl', color: '#ffd83d', at: [868, 974], up: 5 },
   { id: 'halle-oben', name: 'Obere Halle', color: '#9fb0c2', at: [734, 1068], up: 11,
     link: '#/bayairn/flugzeuge' },
@@ -465,7 +465,7 @@ const Platz3D = (() => {
   function limit() {
     cam.pitch = Math.min(1.5, Math.max(.2, cam.pitch));
     cam.dist = Math.min(inside ? 130 : 1100, Math.max(inside ? 22 : 60, cam.dist));
-    cam.x = Math.min(380, Math.max(-380, cam.x)); cam.z = Math.min(380, Math.max(-380, cam.z));
+    cam.x = Math.min(380, Math.max(-800, cam.x)); cam.z = Math.min(680, Math.max(-380, cam.z)); // im Südwesten weiter: bis zur Winde
     invalidate();
   }
   function pan(dx, dy) {

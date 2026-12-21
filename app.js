@@ -1250,7 +1250,7 @@ async function renderEinstellungen() {
     });
   }
 
-  document.getElementById('syncNow').addEventListener('click', () => Sync.run());
+  document.getElementById('syncNow').addEventListener('click', () => Sync.run({ full: true }));
   document.getElementById('uploadAll')?.addEventListener('click', async () => {
     if (!confirm('Alle Personen, Getränke, Ausgaben und Zahlungen dieses Geräts nach Firebase hochladen?\nVorhandene neuere Daten werden dabei nicht überschrieben.')) return;
     const n = await DB.markAllPending();
@@ -2075,7 +2075,7 @@ window.addEventListener('sync-rejected', ev => {
 
 // ---------- Abgleich-Anzeige oben rechts & Service Worker ----------
 const badge = document.getElementById('offlineBadge');
-badge.addEventListener('click', () => { toast(syncText(Sync.state())); Sync.run(); });
+badge.addEventListener('click', () => { toast(syncText(Sync.state())); Sync.run({ full: true }); });
 Sync.subscribe(s => {
   const text = !Auth.user() ? (navigator.onLine ? '' : 'offline')
     : s.status === 'offline' ? 'offline' + (s.pending ? ` · ${s.pending}` : '')

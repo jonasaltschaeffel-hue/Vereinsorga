@@ -1,6 +1,8 @@
 // Automatischer Abgleich mit Firebase.
 // 1. Hochladen: alle lokal geänderten Datensätze (_pending) → Firestore (mit Server-Zeitstempel syncedAt)
 // 2. Herunterladen: alles, was seit dem letzten Abgleich auf dem Server geändert wurde
+// Damit das kostenlose Tageslimit von Firebase reicht, steht in config/changes je Sammlung, wann sie zuletzt
+// geändert wurde. Abgefragt werden nur Sammlungen mit neuem Zeitstempel, alle übrigen höchstens alle FULL ms.
 // Läuft nach jeder Änderung (kurz verzögert), alle 30 Sekunden, beim Wiederverbinden und beim Öffnen.
 const Sync = (() => {
   const COLL = { drinkEvent: 'drinkevents', person: 'persons', drink: 'drinks', drinkEntry: 'entries', payment: 'payments',
@@ -9,9 +11,11 @@ const Sync = (() => {
     waObject: 'waobjects', waTask: 'watasks' };
   const BATCH = 200;      // Schreibvorgänge pro Hochladen
   const PAGE = 300;       // Dokumente pro Abruf (muss größer als BATCH sein)
+  const FULL = 30 * 60000; // auch ohne Zeitstempel alles abrufen (Geräte mit älterer App-Version setzen keinen)
   const state = { status: 'idle', pending: 0, error: '', last: null };
   const listeners = new Set();
-  let running = false, again = false, timer = null;
+  let running = false, again = false, timer = null, lastFull = 0;
+  const read = (key, empty) => { try { return JSON.parse(localStorage.getItem(key)) || empty; } catch { return empty; } };
 
   const emit = () => listeners.forEach(fn => fn({ ...state }));
   // Nur abrufen, was der Benutzer laut Zugriffsregeln lesen darf (sonst lehnt der Server ab)
@@ -33,7 +37,9 @@ const Sync = (() => {
     state.pending = (await DB.pending()).filter(r => COLL[r.type]).length;
   }
 
-  async function run() {
+  // full: alles abrufen, z. B. wenn jemand von Hand abgleicht
+  async function run({ full = false } = {}) {
+    if (full) lastFull = 0;
     if (running) { again = true; return; }
     if (!Auth.user()) return;
     if (!navigator.onLine) { await countPending(); state.status = 'offline'; emit(); return; }
@@ -46,6 +52,7 @@ const Sync = (() => {
       await Auth.refreshMember(token);
       if (!Auth.user()) throw new FB.Error('LOGGED_OUT', 0);
       await push(token);
+      await sendTouched(token);
       changed = await pull(token);
       state.status = 'ok';
       state.error = '';
@@ -62,6 +69,16 @@ const Sync = (() => {
     if (again) { again = false; schedule(300); }
   }
 
+  // Geänderte Sammlungen merken, bis der Zeitstempel wirklich auf dem Server steht
+  const touch = (...names) => localStorage.setItem('sync.touched', JSON.stringify([...new Set([...read('sync.touched', []), ...names])]));
+  async function sendTouched(token) {
+    const names = read('sync.touched', []);
+    if (!names.length) return;
+    try { await FB.commit([{ coll: 'config', id: 'changes', touch: names }], token); }
+    catch (e) { if (e.status !== 403) throw e; console.warn('Zeitstempel nicht erlaubt (Firestore-Regeln veröffentlicht?):', e); }
+    localStorage.removeItem('sync.touched');
+  }
+
   async function push(token) {
     const pending = (await DB.pending()).filter(r => COLL[r.type]);
     let rejected = 0;
@@ -72,12 +89,13 @@ const Sync = (() => {
         const write = list => FB.commit(list.map(r => ({ coll, id: r.id, data: r, serverTime: 'syncedAt' })), token);
         try {
           await write(batch);
+          touch(coll);
           await DB.markSynced(batch);
         } catch (e) {
           if (e.status !== 403) throw e;
           // Einzeln versuchen: Datensätze ohne Berechtigung werden verworfen statt endlos wiederholt.
           for (const r of batch) {
-            try { await write([r]); }
+            try { await write([r]); touch(coll); }
             catch (e2) { if (e2.status !== 403) throw e2; rejected++; }
             await DB.markSynced([r]);
           }
@@ -90,9 +108,15 @@ const Sync = (() => {
   }
 
   async function pull(token) {
-    let changed = false;
+    let changed = false, stamps = null;
+    try { stamps = await FB.getDoc('config', 'changes', token) || {}; }
+    catch (e) { if (e.status !== 403) throw e; } // Regel fehlt noch: wie früher alles abrufen
+    const full = !stamps || Date.now() - lastFull > FULL, seen = read('sync.seen', {});
+    const isNew = name => full || (stamps[name] || '-') !== seen[name];
+    const done = name => { if (stamps) { seen[name] = stamps[name] || '-'; localStorage.setItem('sync.seen', JSON.stringify(seen)); } };
+    if (isNew('modules')) { await Auth.refreshModules(token); done('modules'); }
     for (const [type, coll] of Object.entries(COLL)) {
-      if (!canRead(coll)) continue;
+      if (!canRead(coll) || !isNew(coll)) continue;
       const key = 'sync.since.' + coll;
       let since = localStorage.getItem(key) || '1970-01-01T00:00:00Z';
       for (;;) {
@@ -104,13 +128,17 @@ const Sync = (() => {
         }
         if (docs.length < PAGE) break;
       }
+      done(coll);
     }
+    if (full) lastFull = Date.now();
     return changed;
   }
 
   // Nach einem Benutzerwechsel mit anderen Leserechten alles neu abrufen
   function resetCursors() {
     Object.values(COLL).forEach(c => localStorage.removeItem('sync.since.' + c));
+    localStorage.removeItem('sync.seen');
+    lastFull = 0;
   }
 
   function start() {
@@ -121,5 +149,5 @@ const Sync = (() => {
     setInterval(() => { if (document.visibilityState === 'visible') run(); }, 30000);
   }
 
-  return { start, run, schedule, resetCursors, subscribe: fn => { listeners.add(fn); fn({ ...state }); }, state: () => ({ ...state }) };
+  return { start, run, schedule, touch, resetCursors, subscribe: fn => { listeners.add(fn); fn({ ...state }); }, state: () => ({ ...state }) };
 })();

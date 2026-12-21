@@ -134,8 +134,7 @@ const Auth = (() => {
       || updated.approved !== !!current.approved || updated.realName !== current.realName || updated.club !== current.club;
     current = updated;
     await cacheMember(updated);
-    const modulesChanged = await refreshModules(tok);
-    if (permsChanged || modulesChanged) window.dispatchEvent(new CustomEvent('auth-changed'));
+    if (permsChanged) window.dispatchEvent(new CustomEvent('auth-changed'));
   }
 
   // ---------- Ausgeblendete Kacheln ----------
@@ -147,21 +146,22 @@ const Auth = (() => {
     localStorage.setItem(LS_MODULES, JSON.stringify(next));
     return changed;
   };
-  // true, wenn sich etwas geändert hat
+  // Holt der Abgleich, wenn ein Admin etwas geändert hat
   async function refreshModules(tok) {
     try {
       const d = await FB.getDoc('config', 'modules', tok);
-      return storeModules(d?.hidden || []);
+      if (storeModules(d?.hidden || [])) window.dispatchEvent(new CustomEvent('auth-changed'));
     } catch (e) {
       if (e.code === 'NETWORK') throw e;
       console.warn('Kachel-Einstellung nicht lesbar (Firestore-Regeln veröffentlicht?):', e);
-      return false;
     }
   }
   async function setHiddenModules(list) {
     await FB.commit([{ coll: 'config', id: 'modules', data: { hidden: [...new Set(list)].sort(),
       updatedAt: new Date().toISOString(), by: current?.uid || '' } }], await token());
     storeModules(list);
+    Sync.touch('modules');
+    Sync.schedule(200);
   }
 
   // 'done' = es gibt schon einen Admin, 'open' = Erst-Einrichtung nötig, 'offline',
@@ -309,6 +309,6 @@ const Auth = (() => {
 
   return {
     PERMS, PERM_GROUPS, PERM_SHORT, MIN_PASSWORD, available, hiddenModules, isHidden, setHiddenModules, user: () => current, can, isAdmin, restore, logout, login, token,
-    refreshMember, setupStatus, createFirstAdmin, register, isWaiting, listMembers, createMember, updateMember, deleteMember, resetPassword,
+    refreshMember, refreshModules, setupStatus, createFirstAdmin, register, isWaiting, listMembers, createMember, updateMember, deleteMember, resetPassword,
   };
 })();

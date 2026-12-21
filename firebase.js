@@ -99,12 +99,16 @@ const FB = (() => {
     catch (e) { if (e.status === 404) return null; throw e; }
   }
 
-  // writes: [{ coll, id, data, serverTime? }, { coll, id, delete: true }] – alles oder nichts
+  // writes: [{ coll, id, data, serverTime? }, { coll, id, delete: true }, { coll, id, touch: [Felder] }] – alles oder nichts
+  // touch setzt nur diese Felder auf die Serverzeit, der Rest des Dokuments bleibt
   function commit(writes, token) {
     return call(`${FS}:commit`, {
       method: 'POST', token,
       body: {
-        writes: writes.map(w => w.delete ? { delete: docName(w.coll, w.id) } : {
+        writes: writes.map(w => w.delete ? { delete: docName(w.coll, w.id) } : w.touch ? {
+          update: { name: docName(w.coll, w.id), fields: {} }, updateMask: { fieldPaths: [] },
+          updateTransforms: w.touch.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })),
+        } : {
           update: { name: docName(w.coll, w.id), fields: toFields(w.data) },
           ...(w.serverTime ? { updateTransforms: [{ fieldPath: w.serverTime, setToServerValue: 'REQUEST_TIME' }] } : {}),
         }),
