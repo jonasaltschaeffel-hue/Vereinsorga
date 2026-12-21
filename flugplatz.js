@@ -28,7 +28,7 @@ const FP_PAGES = { '#/bayairn/anmeldung': '📝 Anmeldung', '#/bayairn/startlist
 const FP_TOW = { '05': 'fschlepp-west', '23': 'fschlepp-ost' };
 const towDir = id => Object.keys(FP_TOW).find(d => FP_TOW[d] === id);
 const dutyAreas = id => towDir(id) ? Object.values(FP_TOW) : [id];
-const areaName = id => towDir(id) ? 'F-Schlepp' : fpArea(id).name;
+const areaName = id => towDir(id) ? 'F-Schlepp' : fpArea(id)?.name || ''; // eigener Bedarf hat keinen Platz
 const FP_PLACES = FP_AREAS.filter(a => FP_LISTS[a.list]?.place);
 console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];

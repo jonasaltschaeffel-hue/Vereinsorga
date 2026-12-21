@@ -267,7 +267,7 @@ async function openBayParticipant(p) {
       </div>
       <div id="bSkills"><h3 class="sub-title">Fähigkeiten</h3>
         <p class="muted" style="margin:0">Danach sortiert der Dienstplan, wer für eine Aufgabe passt.</p>
-        <div class="chips">${BAY_SKILLS.map(s => `<button type="button" class="chip ${p?.skills?.includes(s.id) ? 'active' : ''}" data-skill="${s.id}" aria-pressed="${!!p?.skills?.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
+        <div class="chips">${allSkills(program).map(s => `<button type="button" class="chip ${p?.skills?.includes(s.id) ? 'active' : ''}" data-skill="${esc(s.id)}" aria-pressed="${!!p?.skills?.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
       <div id="bWishes"><h3 class="sub-title">Programmwünsche</h3>
       ${wishFields(wish, program)}</div>
       <div class="row" style="align-items:center">

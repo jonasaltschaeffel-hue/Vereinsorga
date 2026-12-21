@@ -21,9 +21,13 @@ const BAY_SKILLS = [
 console.assert(FP_AREAS.every(a => !a.list || FP_LISTS[a.list].place || BAY_SKILLS.some(s => dutyAreas(a.id).includes(s.area))), 'Dienst ohne Fähigkeit');
 const dp = { sel: null }; // gewählte Lücke {id: Bedarf, from, to} in Minuten
 
+// Selbst geschriebener Bedarf hat die Fähigkeit „eigen:<Name>“ und keinen Platz auf der Karte
+const OWN = 'eigen:';
+const skillOf = id => BAY_SKILLS.find(s => s.id === id) || (id?.startsWith(OWN) ? { id, name: id.slice(OWN.length), area: '' } : null);
+const allSkills = ctx => [...BAY_SKILLS, ...[...new Set([...ctx.duties.map(d => d.skill), ...ctx.people.flatMap(p => p.skills || [])])].filter(id => id?.startsWith(OWN)).sort().map(skillOf)];
 // Einträge aus der Zeit vor den Fähigkeiten: jede, die zum Platz passt
-const skillsFor = d => BAY_SKILLS.filter(s => d.skill ? s.id === d.skill : dutyAreas(d.area).includes(s.area));
-const skillNames = p => BAY_SKILLS.filter(s => p.skills?.includes(s.id)).map(s => s.name).join(', ');
+const skillsFor = d => d.skill ? [skillOf(d.skill)].filter(Boolean) : BAY_SKILLS.filter(s => dutyAreas(d.area).includes(s.area));
+const skillNames = p => (p.skills || []).map(id => skillOf(id)?.name).filter(Boolean).join(', ');
 const dutyNeed = d => d.need || Math.max(1, d.people?.length || 0);
 
 // Rechnen in Minuten: {date, from, to} → [Beginn, Ende]
@@ -69,9 +73,10 @@ async function renderDienstplan() {
   const sel = dp.sel = all.find(same) || all.find(g => find(g.id).date >= today) || all[0] || null, cur = sel && find(sel.id);
 
   // Eine Karte je Aufgabe, darin eine Zeile je Tag
+  const skills = allSkills(ctx), order = d => skills.findIndex(s => s.id === skillsFor(d)[0]?.id);
   const keyOf = d => [d.skill, d.task, areaName(d.area)].join('|');
   const groups = [...new Set(duties.map(keyOf))].map(k => duties.filter(d => keyOf(d) === k))
-    .sort((a, b) => BAY_SKILLS.indexOf(skillsFor(a[0])[0]) - BAY_SKILLS.indexOf(skillsFor(b[0])[0]));
+    .sort((a, b) => order(a[0]) - order(b[0]));
   const groupOf = d => groups.find(g => g.includes(d));
   const card = g => {
     const d0 = g[0], skill = skillsFor(d0)[0]?.name, open = g.reduce((n, d) => n + gaps(d).length, 0), midnight = d => mins({ date: d.date, from: '00:00', to: '00:00' })[0];
@@ -88,7 +93,7 @@ async function renderDienstplan() {
     return `<section class="card dp-need" style="--c:${fpArea(d0.area)?.color || '#8a96a3'};--h:${step / (hi - lo) * 100}%">
       <div class="dp-head"><div class="grow"><h2>${esc(d0.task)}</h2><span class="muted">${[d0.skill && skill !== d0.task && skill !== areaName(d0.area) ? skill : '', areaName(d0.area) !== d0.task ? areaName(d0.area) : '', `${g.length} ${g.length === 1 ? 'Tag' : 'Tage'}`].filter(Boolean).map(esc).join(' · ')}</span></div>
         <span class="dp-count ${open ? '' : 'full'}">${open ? `${open} ${open === 1 ? 'Lücke' : 'Lücken'}` : '✓ besetzt'}</span>
-        ${g.length > 1 ? `<button class="btn small danger" data-del="${g.map(d => d.id).join(' ')}">Alle Tage löschen</button>` : ''}</div>
+        <button class="btn small danger" data-del="${g.map(d => d.id).join(' ')}" aria-label="${esc(d0.task)} ganz entfernen">🗑 Entfernen</button></div>
       <div class="dp-row dp-axis" aria-hidden="true"><span></span><div>${ticks.map(h => `<span style="left:${(h - lo) / (hi - lo) * 100}%">${String(h % 24).padStart(2, '0')}</span>`).join('')}</div></div>
       ${g.map(row).join('')}</section>`;
   };
@@ -197,7 +202,7 @@ function openShift(ctx, p, d, group, gap, old) {
 
 // Bedarf löschen, mitsamt den Einteilungen; ein Eintrag je Tag
 async function removeNeeds(list, people, done) {
-  if (!confirm(`„${list[0].task}“ löschen?\n\n${[...list].sort(byDuty).map(d => `${shortDay(d.date)} ${d.from}–${d.to}: ${dutyWho(d, people) || 'niemand eingeteilt'}`).join('\n')}`)) return;
+  if (!confirm(`„${list[0].task}“ ${list.length > 1 ? `mit allen ${list.length} Tagen ` : ''}löschen?\n\n${[...list].sort(byDuty).map(d => `${shortDay(d.date)} ${d.from}–${d.to}: ${dutyWho(d, people) || 'niemand eingeteilt'}`).join('\n')}`)) return;
   for (const d of list) await DB.remove(d);
   toast('Bedarf gelöscht');
   closeModal();
@@ -206,46 +211,52 @@ async function removeNeeds(list, people, done) {
 
 // Bedarf anlegen oder bearbeiten. preset: {area}, done läuft nach dem Schließen
 async function openNeed(d, preset, done) {
-  const ctx = await loadPg(dayKey(new Date())), crew = d ? ctx.shifts.filter(s => s.id === d.id) : [], nameOf = s => ctx.people.find(p => p.id === s.shift.id).name;
+  const ctx = await loadPg(dayKey(new Date())), skills = allSkills(ctx), crew = d ? ctx.shifts.filter(s => s.id === d.id) : [], nameOf = s => ctx.people.find(p => p.id === s.shift.id).name;
   const fits = d || preset.area ? skillsFor(d || preset) : [], first = fits.find(s => norm(s.name) === norm(d?.task || '')) || fits[0];
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>${d ? 'Bedarf bearbeiten' : 'Neuer Bedarf'}</h2>${crew.length ? `<span class="muted">Eingeteilt: ${esc(dutyWho(d, ctx.people))}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <form id="nfForm" class="ev-form">
       <div class="row">
-        <div><label for="nfSkill">Wen brauchst du?</label><select id="nfSkill" required>${first ? '' : '<option value="">— bitte wählen —</option>'}${BAY_SKILLS.map(s => `<option value="${s.id}" ${s === first ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+        <div><label for="nfSkill">Wen brauchst du?</label><select id="nfSkill" required>${first ? '' : '<option value="">— bitte wählen —</option>'}${skills.map(s => `<option value="${esc(s.id)}" ${s.id === first?.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="${OWN}">✏️ Selbst schreiben …</option></select></div>
         <div class="shrink" style="width:110px"><label for="nfNeed">Gleichzeitig</label><input id="nfNeed" type="number" required min="1" max="30" inputmode="numeric" value="${d ? dutyNeed(d) : 1}"></div>
       </div>
+      <div id="nfOwnBox"><label for="nfOwn">Eigener Bedarf</label><input id="nfOwn" maxlength="60" autocomplete="off" placeholder="z. B. Parkplatz einweisen"></div>
       <div class="seg" id="nfTow" role="radiogroup" aria-label="Startrichtung">${FP_DIRECTIONS.map(x => `<label><input type="radio" name="tow" value="${x}" ${x === (towDir(d?.area || preset.area) || '05') ? 'checked' : ''}><span>Richtung ${x}</span></label>`).join('')}</div>
       <div class="row">
         <div><label for="nfDate">${d ? 'Tag' : 'Erster Tag'}</label><input id="nfDate" type="date" required value="${d?.date || dayKey(new Date())}"></div>
-        ${d ? '' : '<div><label for="nfLast">Letzter Tag</label><input id="nfLast" type="date" required value="${dayKey(new Date())}"></div>'}
+        ${d ? '' : `<div><label for="nfLast">Letzter Tag</label><input id="nfLast" type="date" required value="${dayKey(new Date())}"></div>`}
       </div>
       <div class="row">
         <div><label for="nfFrom">Von</label><input id="nfFrom" type="time" required value="${d?.from || ''}"></div>
         <div><label for="nfTo">Bis</label><input id="nfTo" type="time" required value="${d?.to || ''}"></div>
       </div>
-      <label for="nfTask">Aufgabe genauer (optional)</label>
-      <input id="nfTask" maxlength="80" autocomplete="off" value="${esc(d && d.task !== first?.name ? d.task : '')}">
+      <div id="nfTaskBox"><label for="nfTask">Aufgabe genauer (optional)</label>
+      <input id="nfTask" maxlength="80" autocomplete="off" value="${esc(d && d.task !== first?.name ? d.task : '')}"></div>
       <label for="nfNote">Notiz (optional)</label>
       <input id="nfNote" maxlength="200" autocomplete="off" value="${esc(d?.note || '')}" placeholder="z. B. Treffpunkt">
       <p class="form-error" hidden></p>
       <div class="modal-actions">${d ? '<button class="btn danger" type="button" id="nfDelete">Löschen</button>' : ''}<span class="grow"></span>
         <button class="btn" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">${d ? 'Speichern' : 'Anlegen'}</button></div>
     </form>`, { onClose: done });
-  const $ = id => modal.querySelector('#' + id), skill = () => BAY_SKILLS.find(s => s.id === $('nfSkill').value);
+  const $ = id => modal.querySelector('#' + id), own = () => $('nfSkill').value === OWN, skill = () => own() ? null : skillOf($('nfSkill').value);
   const show = () => {
+    $('nfOwnBox').hidden = !own();
+    $('nfOwn').required = own();
+    $('nfTaskBox').hidden = own();
     $('nfTow').hidden = !towDir(skill()?.area);
     $('nfTask').placeholder = FP_LISTS[fpArea(skill()?.area)?.list]?.ex || '';
   };
-  $('nfSkill').addEventListener('change', show);
+  $('nfSkill').addEventListener('change', () => { show(); if (own()) $('nfOwn').focus(); });
   $('nfDate').addEventListener('change', ev => { if ($('nfLast')?.value < ev.target.value) $('nfLast').value = ev.target.value; });
   show();
   $('nfForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
-    const s = skill(), area = towDir(s.area) ? FP_TOW[modal.querySelector('[name=tow]:checked').value] : s.area;
-    const rec = { ...(d || {}), people: [], shifts: [], skill: s.id, area, task: $('nfTask').value.trim() || s.name, need: Number($('nfNeed').value), from: $('nfFrom').value, to: $('nfTo').value, note: $('nfNote').value.trim() };
+    const name = $('nfOwn').value.trim();
+    if (own() && !name) return err('Bitte schreib, was du brauchst.');
+    const s = skill() || skills.find(x => norm(x.name) === norm(name)) || skillOf(OWN + name), area = towDir(s.area) ? FP_TOW[modal.querySelector('[name=tow]:checked').value] : s.area;
+    const rec = { ...(d || {}), people: [], shifts: [], skill: s.id, area, task: !own() && $('nfTask').value.trim() || s.name, need: Number($('nfNeed').value), from: $('nfFrom').value, to: $('nfTo').value, note: $('nfNote').value.trim() };
     if (rec.from === rec.to) return err('Beginn und Ende sind gleich.');
     const dates = [$('nfDate').value], last = $('nfLast')?.value;
     if (last && last < dates[0]) return err('Der letzte Tag liegt vor dem ersten.');
