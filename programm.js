@@ -38,7 +38,8 @@ async function loadPg(date) {
   const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id, from = '', to = '' }, i) =>
     ({ id, from, to, name: `Runde ${i + 1}`, label: `Runde ${i + 1}${from && ` · ${from}–${to}`}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
-  const ctx = { date, people, planes: flying, starts, duties, stations, days, slotsOf, slots: slotsOf(date),
+  const shifts = duties.filter(d => d.date).flatMap(shiftsOf).filter(s => people.some(p => p.id === s.shift.id)).sort(byDuty);
+  const ctx = { date, people, planes: flying, starts, duties, shifts, stations, days, slotsOf, slots: slotsOf(date),
     // Ins Programm kommen nur Teilnehmer; Pläne von Leuten, die inzwischen Funktionäre sind, zählen nicht
     plans: recs.filter(r => r.kind === 'plan' && !r.deleted && people.some(p => p.id === r.person && signsUp(p))) };
   // Einträge zu gelöschten Runden, Stationen oder Flugzeugen zählen nicht mehr
@@ -51,7 +52,7 @@ async function loadPg(date) {
     return ok;
   };
   // Dienst, der die Person in dieser Runde sperrt; ohne Uhrzeit der Runde lässt sich das nicht sagen
-  ctx.busy = (pid, slot) => slot.from ? dutyAt(duties, pid, { date, from: slot.from, to: slot.to }) : undefined;
+  ctx.busy = (pid, slot) => slot.from ? dutyAt(shifts, pid, { date, from: slot.from, to: slot.to }) : undefined;
   return ctx;
 }
 
@@ -182,7 +183,7 @@ async function renderProgramm() {
   const at = (st, pl = '') => people.filter(p => here(p)?.st === st && (here(p).pl || '') === pl);
   const chip = p => {
     const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot), others = dayOf(p, ctx.slots.filter(s => s !== slot));
-    const today = slot.from ? [] : ctx.duties.filter(d => d.date === pg.day && d.people?.includes(p.id));
+    const today = slot.from ? [] : ctx.shifts.filter(d => d.date === pg.day && d.people.includes(p.id));
     return `<button class="pg-chip ${pg.pick === p.id ? 'picked' : ''}" data-p="${p.id}" aria-pressed="${pg.pick === p.id}">
       <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) && (!it.pl || !p.wishPlane || it.pl === p.wishPlane) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}${others ? `<small>${esc(others)}</small>` : ''}</button>`;
   };
@@ -309,7 +310,7 @@ function bindPgDrag(board, drop, bottom = () => innerHeight) {
       end();
       if (!on) return;
       addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(80) }); // kein Antippen nach dem Ziehen
-      if (z) drop(c.dataset.p, z, c);
+      if (z) drop(c.dataset.p, z, c, e.clientX);
     }, opt);
     addEventListener('pointercancel', end, opt);
   });
@@ -404,7 +405,7 @@ async function renderProgrammPersonen() {
   document.getElementById('pgAll').addEventListener('click', () => printPlans(ctx, ctx.people, planDays(ctx)));
 }
 
-const planDays = ctx => [...new Set([...ctx.plans.map(p => p.date), ...ctx.starts.map(f => f.date), ...ctx.duties.map(d => d.date).filter(Boolean)])].sort();
+const planDays = ctx => [...new Set([...ctx.plans.map(p => p.date), ...ctx.starts.map(f => f.date), ...ctx.shifts.map(d => d.date)])].sort();
 // Ein Tag einer Person: erst die Runden ohne Uhrzeit, dann Runden, Dienste und wirklich geflogene Starts nach Uhrzeit
 function dayLines(ctx, p, date) {
   const items = ctx.itemsOf(p.id, date);
@@ -414,7 +415,7 @@ function dayLines(ctx, p, date) {
   });
   for (const f of flightsOf(p, ctx.starts)) if (f.date === date && f.start)
     lines.push({ from: f.start, when: f.start + (f.land ? `–${f.land}` : ''), what: `🛫 Start mit ${f.aircraft}`, more: `Richtung ${f.direction} · ${FP_METHODS[f.method]}` });
-  for (const d of ctx.duties) if (d.date === date && d.people?.includes(p.id))
+  for (const d of ctx.shifts) if (d.date === date && d.people.includes(p.id))
     lines.push({ from: d.from, when: `${d.from}–${d.to}`, what: dutyTitle(d), more: [fpArea(d.area)?.name, towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).join(' · ') });
   return lines.sort((a, b) => a.from.localeCompare(b.from));
 }

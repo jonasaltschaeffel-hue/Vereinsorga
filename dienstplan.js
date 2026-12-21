@@ -1,5 +1,5 @@
-// BayAirn-Dienstplan: Bedarf mit Tag und Uhrzeit anlegen und freie Funktionäre per Ziehen oder Antippen zuweisen.
-// Ein Bedarf ist ein bayDuty (siehe flugplatz.js) mit skill (Fähigkeit) und need (wie viele Personen).
+// BayAirn-Dienstplan: Bedarf mit Tag und Uhrzeit anlegen und freie Funktionäre per Ziehen oder Antippen für einen Zeitraum zuweisen.
+// Ein Bedarf ist ein bayDuty (siehe flugplatz.js) mit skill (Fähigkeit) und need (wie viele Personen gleichzeitig).
 // Was jemand kann, steht beim Funktionär: bayParticipant.skills = [Fähigkeit, …]
 // Recht: „bayairn“.
 
@@ -19,120 +19,195 @@ const BAY_SKILLS = [
   { id: 'technik', name: 'Technik & Leinwand', area: 'leinwand' },
 ];
 console.assert(FP_AREAS.every(a => !a.list || FP_LISTS[a.list].place || BAY_SKILLS.some(s => dutyAreas(a.id).includes(s.area))), 'Dienst ohne Fähigkeit');
-const dp = { day: '', need: '' };
+const dp = { sel: null }; // gewählte Lücke {id: Bedarf, from, to} in Minuten
 
 // Einträge aus der Zeit vor den Fähigkeiten: jede, die zum Platz passt
 const skillsFor = d => BAY_SKILLS.filter(s => d.skill ? s.id === d.skill : dutyAreas(d.area).includes(s.area));
 const skillNames = p => BAY_SKILLS.filter(s => p.skills?.includes(s.id)).map(s => s.name).join(', ');
-const crewOf = (d, people) => (d.people || []).map(id => people.find(p => p.id === id)).filter(Boolean);
 const dutyNeed = d => d.need || Math.max(1, d.people?.length || 0);
-const dutyOpen = (d, people) => Math.max(0, dutyNeed(d) - crewOf(d, people).length);
 
-// Was die Person in der Zeit von d schon hat (from = Dienst, aus dem sie gerade verschoben wird)
-function dutyClash(ctx, p, d, from) {
-  const duty = dutyAt(ctx.duties.filter(x => x.id !== d.id && x.id !== from), p.id, d);
+// Rechnen in Minuten: {date, from, to} → [Beginn, Ende]
+const mins = x => span(x).map(t => Date.parse(t + 'Z') / 6e4);
+const clock = m => new Date(m * 6e4).toISOString().slice(11, 16);
+// Was von einem Zeitraum übrig bleibt, wenn man die belegten Zeiten herausnimmt
+const cut = (range, busy) => busy.reduce((rest, [a, b]) => rest.flatMap(([x, y]) => b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]].filter(([p, q]) => p < q)), [range]);
+// Einsätze auf möglichst wenige Zeilen verteilen; so viele Personen sind höchstens gleichzeitig da
+const lanesOf = shifts => [...shifts].sort((a, b) => mins(a)[0] - mins(b)[0]).reduce((lanes, s) => {
+  const lane = lanes.find(l => mins(l.at(-1))[1] <= mins(s)[0]);
+  if (lane) lane.push(s); else lanes.push([s]);
+  return lanes;
+}, []);
+// Zeilen eines Bedarfs: je gebrauchter Person eine, mit Einsätzen und Lücken
+const dutyLanes = (d, shifts) => {
+  const lanes = lanesOf(shifts.filter(s => s.id === d.id));
+  return Array.from({ length: Math.max(dutyNeed(d), lanes.length) }, (_, i) => ({ shifts: lanes[i] || [], gaps: i < dutyNeed(d) ? cut(mins(d), (lanes[i] || []).map(mins)) : [] }));
+};
+const gapCount = (d, shifts) => dutyLanes(d, shifts).reduce((n, l) => n + l.gaps.length, 0);
+console.assert((() => {
+  const d = { id: 'x', date: '2026-12-31', from: '20:00', to: '02:00', need: 2 }, s = (from, to, date = d.date) => ({ id: 'x', date, from, to });
+  const l = dutyLanes(d, [s('00:00', '02:00', '2027-01-01'), s('20:00', '22:00'), s('21:00', '01:00')]);
+  return l.map(x => x.gaps.map(g => g.map(clock).join('-')).join()).join('|') === '22:00-00:00|20:00-21:00,01:00-02:00';
+})(), 'Lücken falsch berechnet');
+
+// Was die Person in der Zeit x schon hat; skip = Einsätze, die gerade geändert werden
+function dutyClash(ctx, p, x, skip = () => false) {
+  const duty = dutyAt(ctx.shifts.filter(s => !skip(s)), p.id, x);
   if (duty) return { duty, text: `${duty.task}, ${duty.from}–${duty.to}` };
-  const items = ctx.itemsOf(p.id, d.date);
-  const slot = ctx.slotsOf(d.date).find(s => s.from && items[s.id] && overlaps({ date: d.date, from: s.from, to: s.to }, d));
+  const slot = pgSlots(ctx, p, x.date).find(s => overlaps(s, x));
   return slot && { text: `Programm, ${slot.from}–${slot.to}` };
 }
+// Runden mit Uhrzeit, in denen die Person im Programm eingeteilt ist
+const pgSlots = (ctx, p, date) => { const items = ctx.itemsOf(p.id, date); return ctx.slotsOf(date).filter(s => s.from && items[s.id]).map(s => ({ date, from: s.from, to: s.to })); };
 
 async function renderDienstplan() {
   setTitle('Dienstplan', '#/bayairn');
-  const today = dayKey(new Date()), ctx = await loadPg(today), { people } = ctx, staff = people.filter(canServe);
+  const today = dayKey(new Date()), ctx = await loadPg(today), staff = ctx.people.filter(canServe);
   const duties = ctx.duties.filter(d => d.date >= dayKey(new Date(Date.now() - 7 * 864e5))); // Älteres stört nur; Stellplätze haben kein Datum
-  const days = [...new Set(duties.map(d => d.date))].sort();
-  if (!days.includes(dp.day)) dp.day = days.find(d => d >= today) || days.at(-1) || '';
-  const list = duties.filter(d => d.date === dp.day), open = d => dutyOpen(d, people);
-  const cur = list.find(d => d.id === dp.need) || list.find(open) || list[0];
-  dp.need = cur?.id || '';
-  const openOn = day => duties.filter(d => d.date === day).reduce((n, d) => n + open(d), 0);
+  const lanes = new Map(duties.map(d => [d, dutyLanes(d, ctx.shifts)])), find = id => duties.find(d => d.id === id);
+  const gaps = d => lanes.get(d).flatMap(l => l.gaps.map(([from, to]) => ({ id: d.id, from, to })));
+  const all = duties.flatMap(gaps), same = g => dp.sel && g.id === dp.sel.id && g.from < dp.sel.to && g.to > dp.sel.from;
+  const sel = dp.sel = all.find(same) || all.find(g => find(g.id).date >= today) || all[0] || null, cur = sel && find(sel.id);
 
-  const card = d => {
-    const crew = crewOf(d, people), left = open(d), skill = skillsFor(d)[0]?.name;
-    return `<section class="card dp-need ${d === cur ? 'active' : ''} ${left ? '' : 'full'}" style="--c:${fpArea(d.area)?.color || '#8a96a3'}">
-      <div class="dp-head"><button class="fp-row grow" data-need="${d.id}" aria-pressed="${d === cur}"><b class="num">${d.from}–${d.to}</b>
-        <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${[d.skill && skill !== d.task && skill !== areaName(d.area) ? skill : '', areaName(d.area), towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).map(esc).join(' · ')}</span></span>
-        <span class="dp-count">${left ? `${crew.length} / ${dutyNeed(d)}` : `✓ ${crew.length} / ${dutyNeed(d)}`}</span></button>
-        <button class="icon-btn" data-edit="${d.id}" aria-label="${esc(d.task)} bearbeiten">✎</button></div>
-      <div class="pg-zone" data-d="${d.id}">${crew.map(p => `<button class="pg-chip" data-p="${p.id}" data-from="${d.id}" aria-label="${esc(p.name)} entfernen">${esc(p.name)} <span>✕</span></button>`).join('')}
-        ${left ? `<span class="muted">noch ${left} ${left === 1 ? 'Person' : 'Personen'}</span>` : ''}</div>
-    </section>`;
+  // Eine Karte je Aufgabe, darin eine Zeile je Tag
+  const keyOf = d => [d.skill, d.task, areaName(d.area)].join('|');
+  const groups = [...new Set(duties.map(keyOf))].map(k => duties.filter(d => keyOf(d) === k))
+    .sort((a, b) => BAY_SKILLS.indexOf(skillsFor(a[0])[0]) - BAY_SKILLS.indexOf(skillsFor(b[0])[0]));
+  const groupOf = d => groups.find(g => g.includes(d));
+  const card = g => {
+    const d0 = g[0], skill = skillsFor(d0)[0]?.name, open = g.reduce((n, d) => n + gaps(d).length, 0), midnight = d => mins({ date: d.date, from: '00:00', to: '00:00' })[0];
+    const lo = Math.floor(Math.min(...g.map(d => mins(d)[0] - midnight(d))) / 60), hi = Math.ceil(Math.max(...g.map(d => mins(d)[1] - midnight(d))) / 60), step = Math.ceil((hi - lo) / 6);
+    const place = (d, from, to) => { const m = midnight(d) + lo * 60, len = (hi - lo) * .6; return `left:${(from - m) / len}%;width:${(to - from) / len}%`; };
+    const ticks = Array.from({ length: Math.floor((hi - lo - 1) / step) + 1 }, (_, i) => lo + i * step);
+    const row = d => `<div class="dp-row">
+      <button class="dp-day" data-edit="${d.id}" aria-label="Bedarf ${shortDay(d.date)} bearbeiten"><strong>${shortDay(d.date)} ✎</strong><span class="muted">${[`${d.from}–${d.to}`, towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).map(esc).join(' · ')}</span></button>
+      <div class="dp-time pg-zone" data-d="${d.id}" data-lo="${midnight(d) + lo * 60}" data-len="${(hi - lo) * 60}">${lanes.get(d).map(l => `<div class="dp-lane">
+        ${l.gaps.map(([a, b]) => `<button class="dp-gap ${sel && sel.id === d.id && sel.from === a && sel.to === b ? 'active' : ''}" data-gap="${d.id}" data-from="${a}" data-to="${b}" style="${place(d, a, b)}">offen<small>${clock(a)}–${clock(b)}</small></button>`).join('')}
+        ${l.shifts.map(s => { const p = ctx.people.find(x => x.id === s.shift.id), [a, b] = mins(s); return `<button class="pg-chip dp-shift" data-p="${p.id}" data-shift="${ctx.shifts.indexOf(s)}" style="${place(d, a, b)}" title="${esc(p.name)}, ${s.from}–${s.to}"><b>${esc(p.name)}</b><small>${s.from}–${s.to}</small></button>`; }).join('')}
+      </div>`).join('')}</div></div>`;
+    return `<section class="card dp-need" style="--c:${fpArea(d0.area)?.color || '#8a96a3'};--h:${step / (hi - lo) * 100}%">
+      <div class="dp-head"><div class="grow"><h2>${esc(d0.task)}</h2><span class="muted">${[d0.skill && skill !== d0.task && skill !== areaName(d0.area) ? skill : '', areaName(d0.area) !== d0.task ? areaName(d0.area) : '', `${g.length} ${g.length === 1 ? 'Tag' : 'Tage'}`].filter(Boolean).map(esc).join(' · ')}</span></div>
+        <span class="dp-count ${open ? '' : 'full'}">${open ? `${open} ${open === 1 ? 'Lücke' : 'Lücken'}` : '✓ besetzt'}</span></div>
+      <div class="dp-row dp-axis" aria-hidden="true"><span></span><div>${ticks.map(h => `<span style="left:${(h - lo) / (hi - lo) * 100}%">${String(h % 24).padStart(2, '0')}</span>`).join('')}</div></div>
+      ${g.map(row).join('')}</section>`;
   };
 
+  // Freie Zeiten einer Person in der gewählten Lücke
+  const freeIn = p => cut([sel.from, sel.to], [...ctx.shifts.filter(s => s.shift.id === p.id), ...pgSlots(ctx, p, cur.date)].map(mins));
   let pool = '<p class="muted">Leg zuerst einen Bedarf an. Dann siehst du hier, wer frei ist.</p>';
   if (!staff.length) pool = '<p class="muted">Noch keine Funktionäre. <a href="#/bayairn/anmeldung/funktionaere">Jetzt anlegen</a></p>';
-  else if (cur) {
-    const rest = staff.filter(p => !cur.people?.includes(p.id)), clash = new Map(rest.map(p => [p, dutyClash(ctx, p, cur)]));
-    const free = rest.filter(p => !clash.get(p)), able = p => skillsFor(cur).some(s => p.skills?.includes(s.id)), busy = rest.filter(p => clash.get(p));
-    const chip = p => {
-      const on = list.filter(d => d.people?.includes(p.id)).map(d => `${d.from}–${d.to}`).join(', ');
-      return `<button class="pg-chip" data-p="${p.id}">${esc(p.name)}${on ? `<span title="Dienst an diesem Tag">🕘 ${on}</span>` : ''}<small>${esc(skillNames(p) || p.func)}</small></button>`;
-    };
-    const group = (title, who, empty) => `<h3 class="sub-title">${title} (${who.length})</h3><div class="dp-people">${who.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>`;
-    pool = `<p class="muted">Frei am ${shortDay(cur.date)} von ${cur.from} bis ${cur.to}. Antippen oder hinüberziehen.</p>
-      ${group(`⭐ Kann ${esc(skillsFor(cur).map(s => s.name).join(' / '))}`, free.filter(able), 'Niemand mit dieser Fähigkeit ist frei.')}
-      ${group('Andere Freie', free.filter(p => !able(p)), 'Sonst ist niemand frei.')}
-      ${busy.length ? `<h3 class="sub-title">Nicht frei (${busy.length})</h3><p class="muted">${busy.map(p => `${esc(p.name)} (${esc(clash.get(p).text)})`).join(' · ')}</p>` : ''}
+  else if (duties.length && !sel) pool = '<p class="muted">✓ Alles ist besetzt. Zum Ändern einen Balken antippen.</p>';
+  else if (sel) {
+    const parts = new Map(staff.map(p => [p, freeIn(p)])), whole = p => parts.get(p).length === 1 && parts.get(p)[0][1] - parts.get(p)[0][0] === sel.to - sel.from;
+    const able = p => skillsFor(cur).some(s => p.skills?.includes(s.id)), rank = who => [...who].sort((a, b) => able(b) - able(a));
+    const chip = p => `<button class="pg-chip" data-p="${p.id}">${able(p) ? '⭐ ' : ''}${esc(p.name)}<small>${esc(whole(p) ? skillNames(p) || p.func : `nur ${parts.get(p).map(r => r.map(clock).join('–')).join(', ')}`)}</small></button>`;
+    const group = (title, who, empty) => who.length || empty ? `<h3 class="sub-title">${title} (${who.length})</h3><div class="dp-people">${who.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>` : '';
+    const free = staff.filter(whole), none = staff.filter(p => !parts.get(p).length);
+    pool = `<p class="muted">Für <b>${esc(cur.task)}</b>, ${shortDay(cur.date)} ${clock(sel.from)}–${clock(sel.to)}. Antippen oder auf einen Tag ziehen, dann den Zeitraum wählen.</p>
+      ${group(`Kann ${esc(skillsFor(cur).map(s => s.name).join(' / '))}`, free.filter(able), 'Niemand mit dieser Fähigkeit ist die ganze Zeit frei.')}
+      ${group('Andere Freie', free.filter(p => !able(p)), '')}
+      ${group('Teilweise frei', rank(staff.filter(p => parts.get(p).length && !whole(p))), '')}
+      ${none.length ? `<h3 class="sub-title">Nicht frei (${none.length})</h3><p class="muted">${none.map(p => `${esc(p.name)} (${esc(dutyClash(ctx, p, { date: dayOfMin(sel.from), from: clock(sel.from), to: clock(sel.to) })?.text || '')})`).join(' · ')}</p>` : ''}
       ${staff.some(p => p.skills?.length) ? '' : '<p class="muted">Tipp: Trag bei den <a href="#/bayairn/anmeldung/funktionaere">Funktionären</a> ein, was sie können. Dann stehen die Passenden oben.</p>'}`;
   }
 
   view.innerHTML = `
-    <div class="card dp-bar">
-      <div class="chips" role="group" aria-label="Tag">${days.map(d => { const n = openOn(d); return `<button class="chip ${d === dp.day ? 'active' : ''}" data-day="${d}">${shortDay(d)} · ${n ? `${n} offen` : '✓'}</button>`; }).join('') || '<span class="muted">Noch kein Bedarf eingetragen.</span>'}</div>
-      <button class="btn primary" id="dpNew">＋ Bedarf</button>
-    </div>
+    <div class="card dp-top"><span class="grow">${!duties.length ? '<span class="muted">Noch kein Bedarf eingetragen.</span>' : all.length ? `<strong>${all.length} ${all.length === 1 ? 'Lücke' : 'Lücken'}</strong> <span class="muted">noch zu besetzen</span>` : '<strong>✓ Alles besetzt</strong>'}</span>
+      <button class="btn primary" id="dpNew">＋ Bedarf</button></div>
     <div class="dp-layout" id="dpBoard">
-      <div class="dp-needs">${list.map(card).join('') || '<div class="card"><p style="margin:0">Wann brauchst du wen? Leg mit „＋ Bedarf“ Tag, Uhrzeit und Aufgabe fest.</p></div>'}</div>
+      <div class="dp-needs">${groups.map(card).join('') || '<div class="card"><p style="margin:0">Wann brauchst du wen? Leg mit „＋ Bedarf“ Aufgabe, Tage und Uhrzeit fest.</p></div>'}</div>
       <aside class="card dp-pool pg-zone" data-d="" aria-label="Freie Funktionäre"><h2>Freie Funktionäre</h2>${pool}</aside>
     </div>`;
 
-  const board = document.getElementById('dpBoard'), find = id => list.find(d => d.id === id);
-  document.getElementById('dpNew').addEventListener('click', () => openNeed(null, { date: dp.day }, renderDienstplan));
-  view.querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => { dp.day = b.dataset.day; dp.need = ''; renderDienstplan(); }));
-  const ids = d => crewOf(d, people).map(p => p.id);
-  // Person einem Bedarf zuweisen; ohne Ziel wird sie aus ihrem bisherigen entfernt
-  const assign = async (pid, to, from) => {
-    const p = people.find(x => x.id === pid), d = find(to), old = find(from);
-    if (d === old || d && ids(d).includes(pid)) return;
-    if (d) {
-      if (!open(d)) return toast(`${d.task} ${d.from}–${d.to} ist schon voll besetzt`);
-      const c = dutyClash(ctx, p, d, old?.id);
-      if (c?.duty) return toast(`${p.name} hat da schon Dienst (${c.text})`);
-      if (c && !confirm(`${p.name} ist da schon eingeteilt (${c.text}). Trotzdem für den Dienst eintragen?`)) return;
-      await DB.save('bayDuty', { ...d, people: [...ids(d), pid] });
-      dp.need = d.id;
-    }
-    if (old) await DB.save('bayDuty', { ...old, people: ids(old).filter(x => x !== pid) });
-    renderDienstplan();
+  const board = document.getElementById('dpBoard');
+  document.getElementById('dpNew').addEventListener('click', () => openNeed(null, {}, renderDienstplan));
+  const plan = (pid, d, gap, old) => openShift(ctx, ctx.people.find(p => p.id === pid), d, groupOf(d), gap, old);
+  const drop = async (pid, z, chip, x) => {
+    const old = ctx.shifts[chip.dataset.shift], d = find(z.dataset.d);
+    if (!d) return old && removeShift(ctx, old);
+    if (old?.id === d.id) return;
+    // Die Lücke an der Stelle, an der losgelassen wurde, sonst die nächstgelegene
+    const r = z.getBoundingClientRect(), at = Number(z.dataset.lo) + (x - r.left) / r.width * z.dataset.len, far = g => Math.max(g.from - at, at - g.to, 0);
+    const gap = gaps(d).sort((a, b) => far(a) - far(b))[0];
+    if (!gap) return toast(`${d.task} am ${shortDay(d.date)} ist schon voll besetzt`);
+    plan(pid, d, gap, old);
   };
   // Am Handy klebt die Personenliste unten; gescrollt wird dann an ihrer Oberkante
   const poolBox = board.querySelector('.dp-pool');
-  bindPgDrag(board, (pid, z, chip) => assign(pid, z.dataset.d, chip.dataset.from), () => { const r = poolBox.getBoundingClientRect(); return r.left < 60 ? r.top : innerHeight; });
+  bindPgDrag(board, drop, () => { const r = poolBox.getBoundingClientRect(); return r.left < 60 ? r.top : innerHeight; });
   board.addEventListener('click', ev => {
-    const c = ev.target.closest('.pg-chip'), edit = ev.target.closest('[data-edit]'), need = ev.target.closest('[data-need]');
-    if (c) return assign(c.dataset.p, c.dataset.from ? '' : dp.need, c.dataset.from);
+    const c = ev.target.closest('.pg-chip'), edit = ev.target.closest('[data-edit]'), gap = ev.target.closest('[data-gap]');
+    if (c?.dataset.shift) { const s = ctx.shifts[c.dataset.shift], [from, to] = mins(s); return plan(c.dataset.p, find(s.id), { from, to }, s); }
+    if (c && cur) return plan(c.dataset.p, cur, sel);
     if (edit) return openNeed(find(edit.dataset.edit), {}, renderDienstplan);
-    if (need) { dp.need = need.dataset.need; renderDienstplan(); }
+    if (gap) { dp.sel = { id: gap.dataset.gap, from: Number(gap.dataset.from), to: Number(gap.dataset.to) }; renderDienstplan(); }
   });
 }
 
-// Bedarf anlegen oder bearbeiten. preset: {area, date}, done läuft nach dem Schließen
+const dayOfMin = m => new Date(m * 6e4).toISOString().slice(0, 10);
+const saveShifts = (d, list) => DB.save('bayDuty', { ...d, people: [], shifts: list });
+const shiftsIn = (ctx, d, without) => ctx.shifts.filter(s => s.id === d.id && s !== without).map(s => s.shift);
+async function removeShift(ctx, old) {
+  await saveShifts(ctx.duties.find(d => d.id === old.id), shiftsIn(ctx, old, old));
+  renderDienstplan();
+}
+
+// Zeitraum einer Person festlegen. gap = Vorschlag in Minuten, old = bisheriger Einsatz (ändern oder verschieben)
+function openShift(ctx, p, d, group, gap, old) {
+  const moved = old && old.id !== d.id, free = cut([gap.from, gap.to], [...ctx.shifts.filter(s => s.shift.id === p.id && s !== old), ...pgSlots(ctx, p, d.date)].map(mins))[0] || [gap.from, gap.to];
+  const others = old ? [] : group.filter(x => x !== d);
+  const modal = openModal(`
+    <div class="modal-head"><div class="grow"><h2>${esc(p.name)}</h2><span class="muted">${esc(d.task)} · ${shortDay(d.date)} · gebraucht ${d.from}–${d.to}</span></div>
+      <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
+    <form id="shForm" class="ev-form">
+      <div class="row">
+        <div><label for="shFrom">Von</label><input id="shFrom" type="time" required value="${clock(free[0])}"></div>
+        <div><label for="shTo">Bis</label><input id="shTo" type="time" required value="${clock(free[1])}"></div>
+      </div>
+      ${others.length ? `<p class="muted" style="margin:14px 0 0">Gleich auch an anderen Tagen?</p>
+      <div class="chips" id="shDays">${others.map(x => `<button type="button" class="chip" data-id="${x.id}" aria-pressed="false">${shortDay(x.date)} · ${x.from}–${x.to}</button>`).join('')}</div>` : ''}
+      <p class="form-error" hidden></p>
+      <div class="modal-actions">${old && !moved ? '<button class="btn danger" type="button" id="shDelete">Herausnehmen</button>' : ''}<span class="grow"></span>
+        <button class="btn" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">${old && !moved ? 'Speichern' : 'Zuweisen'}</button></div>
+    </form>`);
+  const $ = id => modal.querySelector('#' + id);
+  $('shDays')?.addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (c) c.setAttribute('aria-pressed', c.classList.toggle('active')); });
+  $('shDelete')?.addEventListener('click', () => { closeModal(); removeShift(ctx, old); });
+  $('shForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
+    const shift = { id: p.id, from: $('shFrom').value, to: $('shTo').value }, days = [d, ...others.filter(x => modal.querySelector(`[data-id="${x.id}"].active`))];
+    if (shift.from === shift.to) return err('Beginn und Ende sind gleich.');
+    for (const x of days) {
+      const s = shiftsOf({ ...x, shifts: [shift] })[0], [a, b] = mins(s), [from, to] = mins(x), day = shortDay(x.date);
+      if (a < from || b > to) return err(`Am ${day} wird nur von ${x.from} bis ${x.to} jemand gebraucht.`);
+      const c = dutyClash(ctx, p, s, y => y === old);
+      if (c?.duty) return err(`${p.name} hat am ${day} da schon Dienst: ${c.text}.`);
+      if (lanesOf([...ctx.shifts.filter(y => y.id === x.id && y !== old), s]).length > dutyNeed(x)) return err(`Am ${day} sind in dieser Zeit schon genug eingeteilt.`);
+      if (c && !confirm(`${p.name} ist am ${day} da schon eingeteilt (${c.text}). Trotzdem für den Dienst eintragen?`)) return;
+    }
+    for (const x of days) await saveShifts(x, [...shiftsIn(ctx, x, old), shift]);
+    closeModal();
+    if (moved) return removeShift(ctx, old);
+    renderDienstplan();
+  });
+}
+
+// Bedarf anlegen oder bearbeiten. preset: {area}, done läuft nach dem Schließen
 async function openNeed(d, preset, done) {
-  const ctx = await loadPg(dayKey(new Date())), crew = d ? crewOf(d, ctx.people) : [];
+  const ctx = await loadPg(dayKey(new Date())), crew = d ? ctx.shifts.filter(s => s.id === d.id) : [], nameOf = s => ctx.people.find(p => p.id === s.shift.id).name;
   const fits = d || preset.area ? skillsFor(d || preset) : [], first = fits.find(s => norm(s.name) === norm(d?.task || '')) || fits[0];
   const modal = openModal(`
-    <div class="modal-head"><div class="grow"><h2>${d ? 'Bedarf bearbeiten' : 'Neuer Bedarf'}</h2>${crew.length ? `<span class="muted">Eingeteilt: ${crew.map(p => esc(p.name)).join(', ')}</span>` : ''}</div>
+    <div class="modal-head"><div class="grow"><h2>${d ? 'Bedarf bearbeiten' : 'Neuer Bedarf'}</h2>${crew.length ? `<span class="muted">Eingeteilt: ${esc(dutyWho(d, ctx.people))}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <form id="nfForm" class="ev-form">
       <div class="row">
         <div><label for="nfSkill">Wen brauchst du?</label><select id="nfSkill" required>${first ? '' : '<option value="">— bitte wählen —</option>'}${BAY_SKILLS.map(s => `<option value="${s.id}" ${s === first ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
-        <div class="shrink" style="width:110px"><label for="nfNeed">Wie viele?</label><input id="nfNeed" type="number" required min="1" max="30" inputmode="numeric" value="${d ? dutyNeed(d) : 1}"></div>
+        <div class="shrink" style="width:110px"><label for="nfNeed">Gleichzeitig</label><input id="nfNeed" type="number" required min="1" max="30" inputmode="numeric" value="${d ? dutyNeed(d) : 1}"></div>
       </div>
       <div class="seg" id="nfTow" role="radiogroup" aria-label="Startrichtung">${FP_DIRECTIONS.map(x => `<label><input type="radio" name="tow" value="${x}" ${x === (towDir(d?.area || preset.area) || '05') ? 'checked' : ''}><span>Richtung ${x}</span></label>`).join('')}</div>
       <div class="row">
-        <div><label for="nfDate">Tag</label><input id="nfDate" type="date" required value="${d?.date || preset.date || dayKey(new Date())}"></div>
-        ${d ? '' : '<div><label for="nfLast">Bis Tag (optional)</label><input id="nfLast" type="date"></div>'}
+        <div><label for="nfDate">${d ? 'Tag' : 'Erster Tag'}</label><input id="nfDate" type="date" required value="${d?.date || dayKey(new Date())}"></div>
+        ${d ? '' : '<div><label for="nfLast">Letzter Tag</label><input id="nfLast" type="date" required value="${dayKey(new Date())}"></div>'}
       </div>
       <div class="row">
         <div><label for="nfFrom">Von</label><input id="nfFrom" type="time" required value="${d?.from || ''}"></div>
@@ -152,20 +227,29 @@ async function openNeed(d, preset, done) {
     $('nfTask').placeholder = FP_LISTS[fpArea(skill()?.area)?.list]?.ex || '';
   };
   $('nfSkill').addEventListener('change', show);
+  $('nfDate').addEventListener('change', ev => { if ($('nfLast')?.value < ev.target.value) $('nfLast').value = ev.target.value; });
   show();
   $('nfForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
     const s = skill(), area = towDir(s.area) ? FP_TOW[modal.querySelector('[name=tow]:checked').value] : s.area;
-    const rec = { ...(d || { people: [] }), skill: s.id, area, task: $('nfTask').value.trim() || s.name, need: Number($('nfNeed').value), from: $('nfFrom').value, to: $('nfTo').value, note: $('nfNote').value.trim() };
+    const rec = { ...(d || {}), people: [], shifts: [], skill: s.id, area, task: $('nfTask').value.trim() || s.name, need: Number($('nfNeed').value), from: $('nfFrom').value, to: $('nfTo').value, note: $('nfNote').value.trim() };
     if (rec.from === rec.to) return err('Beginn und Ende sind gleich.');
-    if (rec.need < crew.length) return err(`Es sind schon ${crew.length} Personen eingeteilt.`);
     const dates = [$('nfDate').value], last = $('nfLast')?.value;
-    if (last && last < dates[0]) return err('„Bis Tag“ liegt vor dem ersten Tag.');
+    if (last && last < dates[0]) return err('Der letzte Tag liegt vor dem ersten.');
     while (last && dates.at(-1) < last && dates.length < 15) dates.push(nextDay(dates.at(-1)));
     if (dates.length > 14) return err('Höchstens 14 Tage auf einmal.');
     const recs = dates.map(date => ({ ...rec, date }));
-    for (const p of crew) { const c = dutyClash(ctx, p, recs[0]); if (c?.duty) return err(`${p.name} hat da schon Dienst: ${c.text}.`); }
+    // Wer die ganze Zeit eingeteilt war, bleibt es; andere müssen noch in den neuen Zeitraum passen
+    rec.shifts = crew.map(({ shift: x }) => x.from === d.from && x.to === d.to ? { ...x, from: rec.from, to: rec.to } : x);
+    if (d) recs[0].shifts = rec.shifts;
+    const placed = d ? shiftsOf(recs[0]) : [];
+    for (const x of placed) {
+      const [a, b] = mins(x), [from, to] = mins(recs[0]), c = dutyClash(ctx, { id: x.shift.id }, x, y => y.id === d.id);
+      if (a < from || b > to) return err(`${nameOf(x)} ist ${x.from}–${x.to} eingeteilt und passt nicht in die neue Zeit.`);
+      if (c?.duty) return err(`${nameOf(x)} hat da schon Dienst: ${c.text}.`);
+    }
+    if (lanesOf(placed).length > rec.need) return err(`Es sind schon ${lanesOf(placed).length} Personen gleichzeitig eingeteilt.`);
     // Nur eine Schlepprichtung zur selben Zeit: überlappende Einträge ziehen mit um
     const flip = [];
     if (towDir(area)) for (let more = recs; more.length; flip.push(...more))
@@ -174,13 +258,13 @@ async function openNeed(d, preset, done) {
     for (const x of flip) await DB.save('bayDuty', { ...x, area });
     const saved = [];
     for (const r of recs) saved.push(await DB.save('bayDuty', r));
-    Object.assign(dp, { day: dates[0], need: saved[0].id });
+    if (!d) { const [from, to] = mins(saved[0]); dp.sel = { id: saved[0].id, from, to }; }
     toast(saved.length > 1 ? `Für ${saved.length} Tage angelegt` : 'Gespeichert');
     closeModal();
     done();
   });
   $('nfDelete')?.addEventListener('click', async () => {
-    if (!confirm(`„${d.task}“ am ${shortDay(d.date)} löschen?${crew.length ? `\nEingeteilt: ${crew.map(p => p.name).join(', ')}` : ''}`)) return;
+    if (!confirm(`„${d.task}“ am ${shortDay(d.date)} löschen?${crew.length ? `\nEingeteilt: ${dutyWho(d, ctx.people)}` : ''}`)) return;
     await DB.remove(d);
     closeModal();
     done();

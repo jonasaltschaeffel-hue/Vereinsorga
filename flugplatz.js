@@ -1,5 +1,5 @@
 // BayAirn-Startseite: 3D-Flugplatz mit anklickbaren Bereichen, Diensten, Stellplätzen und Startliste.
-// bayDuty {area, skill, task, note, date, from, to, need, people: [Teilnehmer-IDs]}   Dienst, geplant in dienstplan.js; liegt „to“ vor „from“, endet er am nächsten Tag
+// bayDuty {area, skill, task, note, date, from, to, need, shifts: [{id (Teilnehmer), from, to}]}   Dienst, geplant in dienstplan.js (früher people: [IDs] für die ganze Zeit); liegt „to“ vor „from“, endet er am nächsten Tag
 //         {area, task, note, who}   Stellplatz (Listen mit „place“), ohne Zeit
 // bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
 // bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen]}
@@ -42,7 +42,10 @@ console.assert([['10:00', '11:00'], ['12:00', '13:00'], ['23:00', '01:00']].map(
   && overlaps({ date: '2026-12-31', from: '20:00', to: '02:00' }, { date: '2027-01-01', from: '01:00', to: '03:00' }), 'Überschneidung falsch');
 const shortDay = key => new Date(key + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
 const byDuty = (a, b) => `${a.date || ''}${a.from || ''}`.localeCompare(`${b.date || ''}${b.from || ''}`) || a.createdAt.localeCompare(b.createdAt);
-const dutyWho = (d, people) => (d.people || []).map(id => people.find(p => p.id === id)?.name).filter(Boolean).join(', ') || d.who || '';
+// Einzelne Einsätze eines Dienstes: je Person ein Eintrag {…Dienst, date, from, to, people: [ID], shift}, nach Mitternacht am nächsten Tag
+const shiftsOf = d => (d.shifts || (d.people || []).map(id => ({ id, from: d.from, to: d.to }))).map(s =>
+  ({ ...d, shift: s, people: [s.id], from: s.from, to: s.to, date: s.from < d.from ? nextDay(d.date) : d.date }));
+const dutyWho = (d, people) => shiftsOf(d).sort(byDuty).map(s => { const p = people.find(x => x.id === s.shift.id); return p && p.name + (s.from === d.from && s.to === d.to ? '' : ` ${s.from}–${s.to}`); }).filter(Boolean).join(', ') || d.who || '';
 const dutyTitle = d => `${FP_LISTS[fpArea(d.area)?.list]?.title || 'Dienst'}: ${d.task}`;
 // Der Dienst, der eine Person in dieser Zeit sperrt
 const dutyAt = (duties, pid, x) => duties.find(d => d.date && d.people?.includes(pid) && overlaps(d, x));
@@ -50,10 +53,10 @@ const participantOptions = list => `<datalist id="fpPeople">${list.map(p => `<op
 
 async function renderBayPlatz() {
   setTitle('BayAirn', '#/');
-  const { stations, duties, people } = await loadPg(dayKey(new Date())), now = `${dayKey(new Date())}T${nowTime()}`;
+  const { stations, duties, shifts } = await loadPg(dayKey(new Date())), now = `${dayKey(new Date())}T${nowTime()}`;
   const hasStation = a => stations.some(s => s.area === a.id);
   const listOf = id => duties.filter(d => dutyAreas(id).includes(d.area)), count = id => listOf(id).length;
-  const missing = duties.filter(d => d.date && span(d)[1] > now).reduce((n, d) => n + dutyOpen(d, people), 0);
+  const missing = duties.filter(d => d.date && span(d)[1] > now).reduce((n, d) => n + gapCount(d, shifts), 0);
   view.innerHTML = `
     <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
