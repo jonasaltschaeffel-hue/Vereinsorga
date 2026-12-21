@@ -79,14 +79,16 @@ async function renderDienstplan() {
     const place = (d, from, to) => { const m = midnight(d) + lo * 60, len = (hi - lo) * .6; return `left:${(from - m) / len}%;width:${(to - from) / len}%`; };
     const ticks = Array.from({ length: Math.floor((hi - lo - 1) / step) + 1 }, (_, i) => lo + i * step);
     const row = d => `<div class="dp-row">
-      <button class="dp-day" data-edit="${d.id}" aria-label="Bedarf ${shortDay(d.date)} bearbeiten"><strong>${shortDay(d.date)} ✎</strong><span class="muted">${[`${d.from}–${d.to}`, towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).map(esc).join(' · ')}</span></button>
+      <div class="dp-label"><button class="dp-day" data-edit="${d.id}" aria-label="Bedarf ${shortDay(d.date)} bearbeiten"><strong>${shortDay(d.date)} ✎</strong><span class="muted">${[`${d.from}–${d.to}`, towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).map(esc).join(' · ')}</span></button>
+        <button class="icon-btn dp-del" data-del="${d.id}" aria-label="${esc(d.task)} am ${shortDay(d.date)} löschen" title="Diesen Tag löschen">🗑</button></div>
       <div class="dp-time pg-zone" data-d="${d.id}" data-lo="${midnight(d) + lo * 60}" data-len="${(hi - lo) * 60}">${lanes.get(d).map(l => `<div class="dp-lane">
         ${l.gaps.map(([a, b]) => `<button class="dp-gap ${sel && sel.id === d.id && sel.from === a && sel.to === b ? 'active' : ''}" data-gap="${d.id}" data-from="${a}" data-to="${b}" style="${place(d, a, b)}">offen<small>${clock(a)}–${clock(b)}</small></button>`).join('')}
         ${l.shifts.map(s => { const p = ctx.people.find(x => x.id === s.shift.id), [a, b] = mins(s); return `<button class="pg-chip dp-shift" data-p="${p.id}" data-shift="${ctx.shifts.indexOf(s)}" style="${place(d, a, b)}" title="${esc(p.name)}, ${s.from}–${s.to}"><b>${esc(p.name)}</b><small>${s.from}–${s.to}</small></button>`; }).join('')}
       </div>`).join('')}</div></div>`;
     return `<section class="card dp-need" style="--c:${fpArea(d0.area)?.color || '#8a96a3'};--h:${step / (hi - lo) * 100}%">
       <div class="dp-head"><div class="grow"><h2>${esc(d0.task)}</h2><span class="muted">${[d0.skill && skill !== d0.task && skill !== areaName(d0.area) ? skill : '', areaName(d0.area) !== d0.task ? areaName(d0.area) : '', `${g.length} ${g.length === 1 ? 'Tag' : 'Tage'}`].filter(Boolean).map(esc).join(' · ')}</span></div>
-        <span class="dp-count ${open ? '' : 'full'}">${open ? `${open} ${open === 1 ? 'Lücke' : 'Lücken'}` : '✓ besetzt'}</span></div>
+        <span class="dp-count ${open ? '' : 'full'}">${open ? `${open} ${open === 1 ? 'Lücke' : 'Lücken'}` : '✓ besetzt'}</span>
+        ${g.length > 1 ? `<button class="btn small danger" data-del="${g.map(d => d.id).join(' ')}">Alle Tage löschen</button>` : ''}</div>
       <div class="dp-row dp-axis" aria-hidden="true"><span></span><div>${ticks.map(h => `<span style="left:${(h - lo) / (hi - lo) * 100}%">${String(h % 24).padStart(2, '0')}</span>`).join('')}</div></div>
       ${g.map(row).join('')}</section>`;
   };
@@ -135,7 +137,8 @@ async function renderDienstplan() {
   const poolBox = board.querySelector('.dp-pool');
   bindPgDrag(board, drop, () => { const r = poolBox.getBoundingClientRect(); return r.left < 60 ? r.top : innerHeight; });
   board.addEventListener('click', ev => {
-    const c = ev.target.closest('.pg-chip'), edit = ev.target.closest('[data-edit]'), gap = ev.target.closest('[data-gap]');
+    const c = ev.target.closest('.pg-chip'), edit = ev.target.closest('[data-edit]'), gap = ev.target.closest('[data-gap]'), del = ev.target.closest('[data-del]');
+    if (del) return removeNeeds(del.dataset.del.split(' ').map(find), ctx.people, renderDienstplan);
     if (c?.dataset.shift) { const s = ctx.shifts[c.dataset.shift], [from, to] = mins(s); return plan(c.dataset.p, find(s.id), { from, to }, s); }
     if (c && cur) return plan(c.dataset.p, cur, sel);
     if (edit) return openNeed(find(edit.dataset.edit), {}, renderDienstplan);
@@ -190,6 +193,15 @@ function openShift(ctx, p, d, group, gap, old) {
     if (moved) return removeShift(ctx, old);
     renderDienstplan();
   });
+}
+
+// Bedarf löschen, mitsamt den Einteilungen; ein Eintrag je Tag
+async function removeNeeds(list, people, done) {
+  if (!confirm(`„${list[0].task}“ löschen?\n\n${[...list].sort(byDuty).map(d => `${shortDay(d.date)} ${d.from}–${d.to}: ${dutyWho(d, people) || 'niemand eingeteilt'}`).join('\n')}`)) return;
+  for (const d of list) await DB.remove(d);
+  toast('Bedarf gelöscht');
+  closeModal();
+  done();
 }
 
 // Bedarf anlegen oder bearbeiten. preset: {area}, done läuft nach dem Schließen
@@ -263,10 +275,5 @@ async function openNeed(d, preset, done) {
     closeModal();
     done();
   });
-  $('nfDelete')?.addEventListener('click', async () => {
-    if (!confirm(`„${d.task}“ am ${shortDay(d.date)} löschen?${crew.length ? `\nEingeteilt: ${dutyWho(d, ctx.people)}` : ''}`)) return;
-    await DB.remove(d);
-    closeModal();
-    done();
-  });
+  $('nfDelete')?.addEventListener('click', () => removeNeeds([d], ctx.people, done));
 }

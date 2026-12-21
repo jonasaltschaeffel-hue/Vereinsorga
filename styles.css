@@ -444,16 +444,18 @@ main:has(.dp-layout) { max-width: 1250px; }
 .dp-top .grow, .dp-head .grow { flex: 1; min-width: 0; }
 .dp-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 320px); gap: 14px; align-items: start; }
 .dp-need { margin: 0 0 12px; padding: 12px 14px; border-left: 6px solid var(--c); }
-.dp-head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.dp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .dp-head h2 { margin: 0; }
 .dp-count { flex: none; padding: 3px 10px; border-radius: 99px; font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .dp-count.full { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .dp-day strong { font-size: 15px; white-space: nowrap; }
-.dp-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.dp-row { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.dp-del { flex: none; font-size: 16px; }
 .dp-axis { border: 0; padding: 0; font-size: 12px; color: var(--muted); }
 .dp-axis div { position: relative; height: 18px; }
 .dp-axis div span { position: absolute; }
-.dp-day { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dp-label { display: flex; align-items: center; gap: 2px; }
+.dp-day { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dp-day .muted { display: block; font-size: 13px; overflow-wrap: anywhere; }
 .dp-time.pg-zone { display: block; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px var(--h)); }
 .dp-time.over { outline: 2px solid var(--primary); }
