@@ -5,7 +5,7 @@
 const Sync = (() => {
   const COLL = { drinkEvent: 'drinkevents', person: 'persons', drink: 'drinks', drinkEntry: 'entries', payment: 'payments',
     event: 'events', calCategory: 'calcategories', bayParticipant: 'bayparticipants', bayBooking: 'baybookings',
-    bayDuty: 'bayduties', bayStart: 'baystarts', bayPlane: 'bayplanes', cocktail: 'cocktails',
+    bayDuty: 'bayduties', bayStart: 'baystarts', bayPlane: 'bayplanes', bayProgram: 'bayprogram', cocktail: 'cocktails',
     waObject: 'waobjects', waTask: 'watasks' };
   const BATCH = 200;      // Schreibvorgänge pro Hochladen
   const PAGE = 300;       // Dokumente pro Abruf (muss größer als BATCH sein)
@@ -19,7 +19,7 @@ const Sync = (() => {
   const canRead = coll =>
     coll === 'payments' ? ['abrechnung', 'statistik', 'bayairn'].some(p => Auth.can(p))
     : coll === 'events' || coll === 'calcategories' ? Auth.can('kalender') || Auth.can('kalender_bearbeiten')
-    : ['bayparticipants', 'baybookings', 'bayduties', 'baystarts', 'bayplanes'].includes(coll) ? Auth.can('bayairn')
+    : ['bayparticipants', 'baybookings', 'bayduties', 'baystarts', 'bayplanes', 'bayprogram'].includes(coll) ? Auth.can('bayairn')
     : coll === 'cocktails' ? Auth.can('cocktails') || Auth.can('cocktails_bearbeiten')
     : coll === 'waobjects' || coll === 'watasks' ? Auth.can('winterarbeit') || Auth.can('winterarbeit_verwalten')
     : ['ausgabe', 'einrichtung', 'abrechnung', 'statistik', 'bayairn'].some(p => Auth.can(p));

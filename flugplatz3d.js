@@ -11,7 +11,7 @@ const FP_AREAS = [
     poly: [[343,1138],[428,1068],[463,1113],[378,1183]], link: '#/bayairn/startliste/05' },
   { id: 'start-23', name: 'Start 23', desc: 'Startrichtung Südwest', color: '#ff8a3d', at: [1136, 519], straight: true, arrow: -1,
     poly: [[1074,530],[1159,460],[1198,508],[1113,578]], link: '#/bayairn/startliste/23' },
-  { id: 'winde', list: 'winde', name: 'Windenstart', desc: 'Flugzeuge abstellen', color: '#2f8fff', at: [1225, 330],
+  { id: 'winde', list: 'start', name: 'Windenstart', desc: 'Flugzeuge abstellen', color: '#2f8fff', at: [1225, 330],
     poly: [[1309,245],[1247,276],[1175,324],[1125,372],[1120,421],[1195,416],[1252,379],[1316,329],[1333,284]] },
   { id: 'fschlepp-ost', list: 'schlepp', name: 'F-Schlepp Ost', desc: 'Flugzeuge abstellen', color: '#ffc928', at: [1312, 462],
     poly: [[1345,395],[1319,417],[1287,456],[1267,492],[1252,521],[1284,525],[1320,492],[1361,464],[1373,433],[1365,408]] },
@@ -25,6 +25,12 @@ const FP_AREAS = [
     poly: [[688,1096],[661,1115],[644,1145],[642,1190],[636,1222],[650,1218],[672,1192],[697,1160],[722,1130],[716,1117]] },
   { id: 'camping-unten', list: 'camping', name: 'Camping Untere Halle', color: '#f0443e', at: [925, 1030],
     poly: [[973,989],[939,989],[911,980],[880,992],[876,1024],[892,1045],[911,1065],[943,1061],[965,1045],[973,1012]] },
+  { id: 'vorfeld', name: 'Vorfeld Untere Halle', desc: 'Geteerter Bereich vor der Halle', color: '#19b5b0', at: [950, 973], link: '#/bayairn/programm',
+    poly: [[974,953],[952,962],[932,969],[925,980],[937,988],[962,987],[984,974]] },
+  // Fahrzeuge: „at“ ist der Standplatz
+  { id: 'seilwinde', list: 'winde', name: 'Winde', desc: 'Zieht in Startrichtung 23', color: '#7c8cff', at: [326, 1188], up: 7 },
+  { id: 'flugleitung', list: 'leitung', name: 'Flugleitung', desc: 'Im orangen VW-Bus', color: '#ff7a1a', at: [1227, 479], up: 7 },
+  { id: 'seilrueckholer', list: 'seil', name: 'Seilrückholer', desc: 'Auto vor dem Stadl', color: '#ffd83d', at: [868, 974], up: 5 },
   { id: 'halle-oben', name: 'Obere Halle', color: '#9fb0c2', at: [734, 1068], up: 11,
     link: '#/bayairn/flugzeuge' },
   { id: 'halle-unten-gebaeude', name: 'Untere Halle', color: '#c0573f', at: [1007, 949], up: 9, inside: true }, // öffnet nur die Innenansicht
@@ -137,6 +143,12 @@ const Platz3D = (() => {
     block(out, rect(at(-5.3), ang, .9, .15), 1, 2.4, white, id);
     block(out, rect(at(-5.4), ang, .6, 3), 2.35, 2.45, white, id);
   }
+  // Fahrzeug aus Quadern [längs, quer, Länge, Breite, unten, oben, Farbe] in Metern, vergrößert, damit man es von oben erkennt
+  function vehicle(out, areaId, ang, parts) {
+    const k = 1.8, a = FP_AREAS.find(x => x.id === areaId), c = Math.cos(ang), s = Math.sin(ang);
+    for (const [l, q, len, wid, y0, y1, col] of parts)
+      block(out, rect([a.at[0] + (l * c - q * s) * 2 * k, a.at[1] + (l * s + q * c) * 2 * k], ang, len * k, wid * k), y0 * k, y1 * k, rgb(col), idOf(areaId));
+  }
   function zone(out, a) {
     const p = a.straight ? a.poly : smooth(a.poly), c = centre(p), id = idOf(a.id), col = rgb(a.color), y = a.arrow ? .8 : a.straight ? .45 : .6, below = w(c, -9);
     p.forEach((q, i) => {
@@ -187,6 +199,12 @@ const Platz3D = (() => {
     });
     camp([[688,1112],[668,1128],[694,1136],[660,1152],[682,1158],[664,1178],[655,1202]], idOf('camping-oben'));
     camp([[900,1003],[922,998],[948,1004],[930,1024],[902,1030],[955,1030],[925,1048]], idOf('camping-unten'));
+    const tyre = '#23272b', pane = '#2c3e50', wheels = (x, wid) => [-x, x].map(l => [l, 0, .65, wid, 0, .62, tyre]);
+    vehicle(solid, 'seilwinde', RUNWAY_DIR, [...wheels(2.1, 2.5), [0, 0, 6.6, 2.3, .6, 1, '#3b4147'], [-2.3, 0, 1.8, 2.3, 1, 2.2, '#d8a21b'], [-2.3, 0, 1.84, 2.34, 1.7, 2.3, pane], [-2.3, 0, 1.8, 2.3, 2.3, 2.6, '#d8a21b'],
+      [.2, -.6, 1.7, .8, 1, 2.5, '#aeb6bd'], [.2, .6, 1.7, .8, 1, 2.5, '#aeb6bd'], [2.6, 0, .5, 2, 1, 1.9, '#c0392b']]);
+    vehicle(solid, 'flugleitung', -1.03, [...wheels(1.35, 1.85), [0, 0, 4.5, 1.75, .4, 1.2, '#f0701a'], [0, 0, 4.35, 1.7, 1.2, 1.7, pane], [0, 0, 4.4, 1.72, 1.7, 1.95, '#fbf7ef'],
+      [-1.9, .6, .1, .1, 1.95, 4.4, '#e6e9ec'], [-1.4, .6, 1, .08, 3.7, 4.4, '#f0701a']]);
+    vehicle(solid, 'seilrueckholer', -.84, [...wheels(1.25, 1.8), [0, 0, 4.1, 1.7, .35, .95, '#f2c81e'], [-.2, 0, 2.2, 1.55, .95, 1.4, pane], [-.2, 0, 2.1, 1.5, 1.4, 1.55, '#f2c81e'], [-.2, 0, .35, .35, 1.55, 1.85, '#ff6a00']]);
     return { solid, flat, roofs };
   }
 

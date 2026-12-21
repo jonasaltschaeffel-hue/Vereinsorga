@@ -1,14 +1,17 @@
 // BayAirn-Startseite: 3D-Flugplatz mit anklickbaren Bereichen, Diensten, Stellplätzen und Startliste.
 // bayDuty {area, task, who, note}   Eintrag in der Liste eines Bereichs (siehe FP_LISTS)
 // bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
-// bayPlane {name, reg, motor, flies, pilots: [Namen]}
+// bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen]}
 // Recht: „bayairn“.
 
 const fpArea = id => FP_AREAS.find(a => a.id === id);
 const FP_METHODS = { winde: 'Winde', fschlepp: 'F-Schlepp', eigenstart: 'Eigenstart' };
 // Was es an einem Bereich einzutragen gibt: Überschrift, erstes Feld, Beispiele
 const FP_LISTS = {
-  winde: { title: 'Windendienst', ex: 'z. B. Windenfahrer, Seilrückholer' },
+  start: { title: 'Startdienst', ex: 'z. B. Starthelfer, Einweiser' },
+  winde: { title: 'Windendienst', what: 'Schicht', ex: 'z. B. Vormittag', who: 'Windenfahrer', note: 'z. B. 9–12 Uhr' },
+  leitung: { title: 'Flugleitung', ex: 'z. B. Flugleiter, Startschreiber', note: 'z. B. 9–12 Uhr' },
+  seil: { title: 'Seilrückholer', what: 'Schicht', ex: 'z. B. Vormittag', who: 'Fahrer', note: 'z. B. 9–12 Uhr' },
   schlepp: { title: 'Schleppdienst', ex: 'z. B. Schlepppilot, Tanken' },
   anhaenger: { title: 'Abgestellte Anhänger', what: 'Anhänger', ex: 'z. B. ASK 21, D-1234', who: 'Ansprechpartner', note: 'z. B. Schlüssel im Auto' },
   camping: { title: 'Stellplätze', what: 'Zelt / Wohnwagen', ex: 'z. B. Wohnwagen, 2 Zelte', note: 'z. B. Donnerstag bis Sonntag' },
@@ -16,8 +19,10 @@ const FP_LISTS = {
   kueche: { title: 'Küchendienst', ex: 'z. B. Frühstück, Abspülen' },
   wc: { title: 'Putzdienst', ex: 'z. B. Putzen, Papier auffüllen' },
   bar: { title: 'Bardienst', ex: 'z. B. Ausschank, Kühlschrank auffüllen' },
-  leinwand: { title: 'Programm', what: 'Was?', ex: 'z. B. Briefing, Filmabend', who: 'Wer kümmert sich?', note: 'z. B. Samstag 20 Uhr' },
+  leinwand: { title: 'Vorführungen', what: 'Was?', ex: 'z. B. Briefing, Filmabend', who: 'Wer kümmert sich?', note: 'z. B. Samstag 20 Uhr' },
 };
+// Knopf im Fenster eines Bereichs, der auch eine Station hat
+const FP_PAGES = { '#/bayairn/anmeldung': '📝 Anmeldung', '#/bayairn/startliste': '🛫 Startliste', '#/bayairn/flugzeuge': '✈️ Flugzeuge' };
 const FP_LIST_AREAS = FP_AREAS.filter(a => a.list);
 console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];
@@ -27,12 +32,13 @@ const participantOptions = list => `<datalist id="fpPeople">${list.map(p => `<op
 
 async function renderBayPlatz() {
   setTitle('BayAirn', '#/');
-  const duties = await DB.all('bayDuty');
+  const [duties, { stations }] = await Promise.all([DB.all('bayDuty'), loadPg(dayKey(new Date()))]);
+  const hasStation = a => stations.some(s => s.area === a.id);
   const count = id => duties.filter(d => d.area === id).length;
   view.innerHTML = `
     <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
-        <i></i>${esc(a.name)}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
+        <i></i>${esc(a.name)}${hasStation(a) ? ' <span title="Programm-Station">🎯</span>' : ''}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
       <div class="fp-top">
         <button class="btn small" id="fpBack" hidden>← Ganzer Platz</button>
       </div>
@@ -47,6 +53,7 @@ async function renderBayPlatz() {
       <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a> (CC BY 4.0), bearbeitet</p>
     <div class="action-row fp-links">
       <a class="btn primary" href="#/bayairn/anmeldung">📝 Anmeldung (Casino)</a>
+      <a class="btn primary" href="#/bayairn/programm">🎯 Programm</a>
       <a class="btn primary" href="#/bayairn/startliste">🛫 Startliste (Bahn)</a>
       <a class="btn primary" href="#/bayairn/flugzeuge">✈️ Flugzeuge (Obere Halle)</a>
     </div>
@@ -60,7 +67,7 @@ async function renderBayPlatz() {
   const $ = id => document.getElementById(id);
   const showInside = () => { $('fpBack').hidden = !Platz3D.isInside(); };
   const enter = v => { Platz3D.setInside(v); showInside(); };
-  const open = a => { if (a.inside) enter(true); else if (a.link) location.hash = a.link; else openFpArea(a.id); };
+  const open = a => { if (a.inside) enter(true); else if (a.link && !hasStation(a)) location.hash = a.link; else openFpArea(a.id); };
   view.querySelectorAll('.fp-label').forEach(b => b.addEventListener('click', () => open(fpArea(b.dataset.area))));
   view.querySelectorAll('.fp-row').forEach(b => b.addEventListener('click', () => openFpArea(b.dataset.area)));
   $('fpBack').addEventListener('click', () => enter(false));
@@ -77,16 +84,18 @@ async function renderBayPlatz() {
 
 // ---------- Liste eines Bereichs (Dienste, Stellplätze, Programm) ----------
 async function openFpArea(id, edit) {
-  const a = fpArea(id), l = { what: 'Aufgabe', who: 'Wer?', note: 'z. B. täglich 8 Uhr', ...FP_LISTS[fpArea(id).list] };
-  const [all, people] = await Promise.all([DB.all('bayDuty'), DB.all('bayParticipant')]);
+  const a = fpArea(id), list = FP_LISTS[a.list], l = { what: 'Aufgabe', who: 'Wer?', note: 'z. B. täglich 8 Uhr', ...list };
+  const [all, ctx] = await Promise.all([DB.all('bayDuty'), loadPg(dayKey(new Date()))]), { people } = ctx;
+  const stations = stationsHtml(ctx, id);
   const duties = all.filter(d => d.area === id).sort((x, y) => x.createdAt.localeCompare(y.createdAt));
-  people.sort(byName);
   const modal = openModal(`
     <div class="modal-head">
       <div class="grow"><h2>${esc(a.name)}</h2>${a.desc ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
-    <h3 class="sub-title">${l.title}</h3>
+    ${a.link || stations ? `<div class="action-row">${FP_PAGES[a.link] ? `<a class="btn primary" href="${a.link}">${FP_PAGES[a.link]}</a>` : ''}<a class="btn" href="#/bayairn/programm">🎯 Programm</a></div>` : ''}
+    ${stations}
+    ${list ? `<h3 class="sub-title">${l.title}</h3>
     <ul class="list">${duties.map(d => `<li><button class="fp-row" data-id="${d.id}">
       <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${esc(d.who || 'noch offen')}${d.note ? ` · ${esc(d.note)}` : ''}</span></span><span class="muted">✎</span></button></li>`).join('')
       || '<li><span class="muted">Noch nichts eingetragen.</span></li>'}</ul>
@@ -104,7 +113,8 @@ async function openFpArea(id, edit) {
         ${edit ? '<button class="btn" type="button" id="fpCancel">Abbrechen</button>' : ''}
         <button class="btn primary" type="submit">${edit ? 'Speichern' : 'Eintragen'}</button>
       </div>
-    </form>`, { onClose: renderBayPlatz });
+    </form>` : ''}`, { onClose: renderBayPlatz });
+  if (!list) return;
   const $ = x => modal.querySelector('#' + x);
   modal.querySelectorAll('.fp-row').forEach(b => b.addEventListener('click', () => openFpArea(id, duties.find(d => d.id === b.dataset.id))));
   $('fpForm').addEventListener('submit', async ev => {
@@ -135,7 +145,7 @@ async function renderFlugzeuge() {
         <button class="btn primary" id="plNew">＋ Flugzeug</button></div>
       <ul class="list">${planes.map(p => `<li>
         <button class="fp-row grow" data-id="${p.id}"><span class="grow"><strong>${esc(planeName(p))}</strong>
-          <span class="muted">${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${p.pilots.map(esc).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
+          <span class="muted">${p.twoSeat ? 'Doppelsitzer' : 'Einsitzer'} · ${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${p.pilots.map(esc).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
         <button class="btn small ${p.flies ? 'primary' : ''}" data-flies="${p.id}" aria-pressed="${!!p.flies}">${p.flies ? '✓ Fliegt' : 'Fliegt nicht'}</button>
       </li>`).join('') || '<li><span class="muted">Noch keine Flugzeuge. Leg das erste mit „＋ Flugzeug“ an.</span></li>'}</ul>
     </div>`;
@@ -164,6 +174,8 @@ async function openPlane(p) {
       </div>
       <label class="check"><input type="checkbox" id="plFlies" ${!p || p.flies ? 'checked' : ''}> Fliegt mit</label>
       <label class="check"><input type="checkbox" id="plMotor" ${p?.motor ? 'checked' : ''}> Motormaschine (Eigenstart)</label>
+      <label class="check"><input type="checkbox" id="plTwo" ${!p || p.twoSeat ? 'checked' : ''}> Doppelsitzer (jeder kann mitfliegen)</label>
+      <label for="plSeats">Personen je Programmrunde</label><input id="plSeats" type="number" min="1" max="50" required inputmode="numeric" value="${p ? planeSeats(p) : 2}" style="width:110px">
       <label for="plPilot">Zugewiesene Piloten</label>
       <div class="row"><input id="plPilot" list="fpPeople" maxlength="80" autocomplete="off" placeholder="Name eingeben oder auswählen">
         <button class="btn shrink" type="button" id="plAdd">Hinzufügen</button></div>${participantOptions(people)}
@@ -191,7 +203,7 @@ async function openPlane(p) {
   $('plForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     add(); // noch nicht hinzugefügten Namen mitnehmen
-    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, flies: $('plFlies').checked, pilots };
+    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, twoSeat: $('plTwo').checked, perRound: Math.max(1, parseInt($('plSeats').value, 10) || 1), flies: $('plFlies').checked, pilots };
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
     if (!rec.name) return err('Bitte das Muster eintragen.');
     // Startliste und Zuweisung finden das Flugzeug über den Namen

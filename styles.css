@@ -407,6 +407,33 @@ table.account tr.editable:hover td { background: color-mix(in srgb, var(--primar
 table.account td.pos { color: var(--ok); }
 table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 #baySearch { margin-bottom: 4px; }
+/* Programm: Personen auf Stationen ziehen */
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.pg-grid .card { margin: 0; }
+.pg-grid .card p.muted { margin: 0 0 8px; }
+.pg-fly { grid-column: 1 / -1; }
+.pg-over { color: var(--danger); }
+.pg-zone { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; min-height: 58px; padding: 9px; border: 2px dashed var(--line); border-radius: 12px; }
+.pg-zone.over { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.pg-chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 6px 12px; border-radius: 99px; cursor: grab; font: inherit; font-size: 15px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.pg-chip.picked { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+.pg-chip.dragging { opacity: .35; }
+.pg-chip span { font-size: 12px; }
+.pg-chip .band { min-width: 0; width: 12px; height: 12px; padding: 0; background: var(--line); flex: none; }
+.pg-chip .band.red { background: #c62828; } .pg-chip .band.yellow { background: #ffd54a; } .pg-chip .band.green { background: #1e7a3c; }
+.pg-ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, .3); }
+.pg-bar {
+  position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 14px;
+  border: 2px solid var(--primary); border-radius: var(--radius); background: var(--card); box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+}
+.pg-bar .grow { flex: 1; min-width: 0; }
+.list li.pg-person { align-items: flex-start; }
+.pg-person .chip { font-size: 14px; padding: 6px 11px; }
+.pg-round { margin-bottom: 8px; align-items: center; }
+.pg-sheet { break-inside: avoid; margin-bottom: 26px; }
 
 /* 3D-Flugplatz */
 .fp-map {

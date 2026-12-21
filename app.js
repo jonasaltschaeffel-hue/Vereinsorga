@@ -10,7 +10,7 @@ const backBtn = document.getElementById('backBtn');
 const DRINK_PERMS = ['ausgabe', 'einrichtung', 'abrechnung', 'statistik'];
 const MODULES = [
   { id: 'getraenke', href: '#/getraenke', emoji: '🥤', name: 'Getränkevergabe', desc: 'Personen, Getränke, Ausgabe, Abrechnung', perms: DRINK_PERMS, hideable: true },
-  { id: 'bayairn', href: '#/bayairn', emoji: '✈️', name: 'BayAirn', desc: 'Flugplatz, Anmeldung & Startliste', perms: ['bayairn'], hideable: true },
+  { id: 'bayairn', href: '#/bayairn', emoji: '✈️', name: 'BayAirn', desc: 'Flugplatz, Programm, Anmeldung & Startliste', perms: ['bayairn'], hideable: true },
   { id: 'cocktails', href: '#/cocktails', emoji: '🍹', name: 'Cocktails', desc: 'Rezepte, Essen & Getränkekarte', perms: ['cocktails', 'cocktails_bearbeiten'], hideable: true },
   { id: 'kalender', href: '#/kalender', emoji: '📅', name: 'Kalender', desc: 'Termine & Veranstaltungen', perms: ['kalender', 'kalender_bearbeiten'], hideable: true },
   { id: 'winterarbeit', href: '#/winterarbeit', emoji: '❄️', name: 'Winterarbeit', desc: 'Aufgaben für Flugzeuge, Fahrzeuge & Infrastruktur', perms: ['winterarbeit', 'winterarbeit_verwalten'], hideable: true },
@@ -1883,6 +1883,9 @@ const ROUTES = {
   'bayairn/startliste/05': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/startliste/23': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
   'bayairn/flugzeuge': { render: renderFlugzeuge, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/programm': { render: renderProgramm, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/programm/personen': { render: renderProgrammPersonen, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/programm/stationen': { render: renderProgrammStationen, perms: ['bayairn'], module: 'bayairn' },
   'cocktails': { render: renderCocktails, perms: ['cocktails', 'cocktails_bearbeiten'], module: 'cocktails' },
   'einkauf': { render: renderEinkauf, perms: ['cocktails_bearbeiten', 'einrichtung'] },
   'winterarbeit': { render: renderWinterarbeit, perms: ['winterarbeit', 'winterarbeit_verwalten'], module: 'winterarbeit' },
