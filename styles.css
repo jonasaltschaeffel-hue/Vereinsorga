@@ -432,7 +432,6 @@ table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 .pg-bar .grow { flex: 1; min-width: 0; }
 .list li.pg-person { align-items: flex-start; }
 .pg-person .chip { font-size: 14px; padding: 6px 11px; }
-.pg-round { margin-bottom: 8px; align-items: center; }
 .pg-sheet { break-inside: avoid; margin-bottom: 26px; }
 
 /* 3D-Flugplatz */

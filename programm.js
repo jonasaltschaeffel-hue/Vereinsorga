@@ -1,7 +1,7 @@
 // BayAirn-Programm: Stationen am Flugplatz, Personen per Ziehen verteilen, Wünsche und automatische Einzelpläne.
 // Alles liegt in einem Datentyp (bayProgram), damit der Abgleich nur eine Sammlung zusätzlich abfragt:
 //   kind 'station' {name, area, capacity, note}
-//   kind 'day'     {id: 'tag-<Datum>', date, slots: [{id, start, end}]}                    Runden eines Tages
+//   kind 'day'     {id: 'tag-<Datum>', date, slots: [{id}]}   Runden eines Tages der Reihe nach, bewusst ohne Uhrzeit
 //   kind 'plan'    {id: 'plan-<Datum>-<Teilnehmer>', date, person, items: {<Runde>: {st, pl, fix}}}
 //                  st = Station, pl = Flugzeug (nur beim Fliegen), fix = von Hand gesetzt
 // Wünsche stehen beim Teilnehmer: bayParticipant.wishes = [Station, …], der wichtigste zuerst.
@@ -16,14 +16,12 @@ const PG_STATIONS = [
   { id: 'station-vorfeld', name: 'Vorfeld Untere Halle', area: 'vorfeld', capacity: 8, note: '' },
   { id: PG_FLY, name: 'Fliegen', area: 'bahn', capacity: 0, note: '' },
 ];
-const PG_SLOTS = [['09:00', '10:00'], ['10:00', '11:00'], ['11:00', '12:00'], ['13:00', '14:00'], ['14:00', '15:00'], ['15:00', '16:00']]
-  .map(([start, end], i) => ({ id: `r${i + 1}`, start, end }));
+const PG_SLOTS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'].map(id => ({ id }));
 const pg = { day: '', slot: '', pick: '', query: '' };
 
 const planeSeats = p => p.perRound || 2;
 // Einsitzer dürfen nur die zugewiesenen Piloten fliegen
 const mayFly = (person, plane) => !!plane.twoSeat || plane.pilots.some(n => norm(n) === norm(person.name));
-const slotLabel = s => `${s.start}–${s.end}`;
 const pgPersonal = p => p.wishes?.length || !p.func || p.func === 'Teilnehmer'; // Betreuer, Küche … plant die Automatik nur mit Wünschen ein
 const flightsOf = (p, starts) => starts.filter(f => norm(f.pilot) === norm(p.name) || norm(f.copilot) === norm(p.name));
 
@@ -34,9 +32,9 @@ async function loadPg(date) {
   const own = new Map(recs.filter(r => r.kind === 'station').map(r => [r.id, r]));
   const stations = [...PG_STATIONS.map(s => own.get(s.id) || s), ...[...own.values()].filter(r => !PG_STATIONS.some(s => s.id === r.id)).sort(byName)]
     .filter(s => !s.deleted);
-  const days = recs.filter(r => r.kind === 'day' && !r.deleted).sort((a, b) => a.date.localeCompare(b.date));
+  const days = recs.filter(r => r.kind === 'day' && !r.deleted && r.slots.length).sort((a, b) => a.date.localeCompare(b.date));
   // Ein neuer Tag übernimmt die Runden des letzten eingerichteten Tages davor
-  const slotsOf = d => (days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS;
+  const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id }, i) => ({ id, name: `Runde ${i + 1}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
   const ctx = { date, people, planes: flying, starts, stations, days, slotsOf, slots: slotsOf(date), plans: recs.filter(r => r.kind === 'plan' && !r.deleted) };
   // Einträge zu gelöschten Runden, Stationen oder Flugzeugen zählen nicht mehr
@@ -51,11 +49,8 @@ async function loadPg(date) {
   return ctx;
 }
 
-// Schon begonnene Runden bleiben, wie sie sind
-function openSlots(ctx, now = new Date()) {
-  const today = dayKey(now), t = time(now);
-  return ctx.date < today ? [] : ctx.slots.filter(s => ctx.date > today || s.start > t);
-}
+// Vergangene Tage bleiben, wie sie sind; sonst alles ab der gewählten Runde, frühere sind schon gelaufen
+const openSlots = (ctx, from) => ctx.date < dayKey(new Date()) ? [] : ctx.slots.slice(Math.max(0, ctx.slots.findIndex(s => s.id === from)));
 
 // ---------- Planer ----------
 // people: [{id, name, wishes}], kept: Map id → schon belegte Runden, history: Map id → {Station: wie oft an anderen Tagen}
@@ -135,8 +130,8 @@ async function savePlans(ctx, changes) {
 }
 
 async function autoPlan(ctx) {
-  const slots = openSlots(ctx), open = new Set(slots.map(s => s.id));
-  if (!slots.length) return toast('Alle Runden dieses Tages haben schon begonnen');
+  const slots = openSlots(ctx, pg.slot), open = new Set(slots.map(s => s.id));
+  if (!slots.length) return toast('Dieser Tag ist schon vorbei');
   const people = ctx.people.filter(pgPersonal).map(p => ({ ...p, wishes: p.wishes || [] }));
   if (!people.length) return toast('Es gibt noch keine Teilnehmer');
   const auto = new Set(people.map(p => p.id));
@@ -165,7 +160,7 @@ async function renderProgramm() {
   setTitle('Programm', '#/bayairn');
   pg.day ||= dayKey(new Date());
   const ctx = await loadPg(pg.day);
-  if (!ctx.slots.some(s => s.id === pg.slot)) pg.slot = (openSlots(ctx)[0] || ctx.slots[0])?.id || '';
+  if (!ctx.slots.some(s => s.id === pg.slot)) pg.slot = ctx.slots[0].id;
   if (!ctx.people.some(p => p.id === pg.pick)) pg.pick = '';
   const items = new Map(ctx.people.map(p => [p.id, ctx.itemsOf(p.id)]));
   const here = p => items.get(p.id)[pg.slot];
@@ -184,13 +179,12 @@ async function renderProgramm() {
   view.innerHTML = `${pgTabs('')}
     <div class="card">
       <div class="row">${pgDayInput()}
-        <button class="btn primary shrink" id="pgAuto">✨ Automatisch planen</button>
-        <button class="btn shrink" id="pgSlots">🕘 Runden</button>
+        <button class="btn primary shrink" id="pgAuto">✨ ${pg.slot === ctx.slots[0].id ? 'Automatisch planen' : `Ab ${ctx.slots.find(s => s.id === pg.slot).name} neu planen`}</button>
+        <button class="btn shrink" id="pgSlots">🔁 Runden</button>
         <button class="btn shrink" id="pgPrint">🖨 Pläne drucken</button>
         <button class="btn danger shrink" id="pgClear">Tag leeren</button>
       </div>
-      <div class="chips" role="group" aria-label="Runde">${ctx.slots.map(s => `<button class="chip ${s.id === pg.slot ? 'active' : ''}" data-slot="${s.id}">${slotLabel(s)}</button>`).join('')
-        || '<span class="muted">Noch keine Runden. Leg sie mit „🕘 Runden“ an.</span>'}</div>
+      <div class="chips" role="group" aria-label="Runde">${ctx.slots.map(s => `<button class="chip ${s.id === pg.slot ? 'active' : ''}" data-slot="${s.id}">${s.name}</button>`).join('')}</div>
       <p class="muted" style="margin:10px 0 0">Person auf eine Station ziehen (am Handy kurz gedrückt halten) – oder erst die Person, dann die Station antippen.
         📌 bleibt beim automatischen Planen stehen, ⭐ ist ein Wunsch.</p>
     </div>
@@ -213,10 +207,9 @@ async function renderProgramm() {
   $('pgPrint').addEventListener('click', () => printPlans(ctx, ctx.people, [pg.day]));
   $('pgAuto').addEventListener('click', async ev => { ev.currentTarget.disabled = true; await autoPlan(ctx); renderProgramm(); });
   $('pgClear').addEventListener('click', async () => {
-    const open = new Set(openSlots(ctx).map(s => s.id));
-    if (!open.size) return toast('Alle Runden dieses Tages haben schon begonnen');
-    if (!confirm(`Alle Einteilungen am ${dayLabel(pg.day)} entfernen, auch die von Hand gesetzten? Schon begonnene Runden bleiben.`)) return;
-    await savePlans(ctx, ctx.people.map(p => [p.id, Object.fromEntries(Object.entries(ctx.itemsOf(p.id)).filter(([slot]) => !open.has(slot)))]));
+    if (!openSlots(ctx).length) return toast('Dieser Tag ist schon vorbei');
+    if (!confirm(`Alle Einteilungen am ${dayLabel(pg.day)} entfernen, auch die von Hand gesetzten?`)) return;
+    await savePlans(ctx, ctx.people.map(p => [p.id, {}]));
     renderProgramm();
   });
   $('pgPlan')?.addEventListener('click', () => openPersonPlan(picked.id, renderProgramm));
@@ -300,34 +293,16 @@ function bindPgDrag(board, drop) {
 
 // ---------- Runden eines Tages ----------
 function openSlotsEditor(ctx) {
-  const slots = ctx.slots.map(s => ({ ...s }));
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>Runden</h2><span class="muted">${dayLabel(ctx.date)}</span></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
-    <p class="muted">In jeder Runde ist eine Person an einer Station. Pausen sind einfach Lücken zwischen zwei Runden. Neue Tage übernehmen diese Zeiten.</p>
-    <form id="rdForm" class="ev-form"><div id="rdList"></div>
-      <button class="btn" type="button" id="rdAdd">＋ Runde</button>
-      <p class="form-error" hidden></p>
+    <p class="muted">In jeder Runde ist eine Person an einer Station. Feste Uhrzeiten gibt es nicht. Neue Tage übernehmen die Anzahl.</p>
+    <form id="rdForm" class="ev-form"><label for="rdCount">Anzahl Runden</label><input id="rdCount" type="number" min="1" max="20" required inputmode="numeric" value="${ctx.slots.length}">
       <div class="modal-actions"><span class="grow"></span><button class="btn" type="button" data-close>Abbrechen</button><button class="btn primary" type="submit">Speichern</button></div>
     </form>`);
-  const $ = id => modal.querySelector('#' + id);
-  const draw = () => { $('rdList').innerHTML = slots.map((s, i) => `<div class="row pg-round" data-i="${i}">
-    <input type="time" required data-k="start" value="${s.start}" aria-label="Beginn Runde ${i + 1}"><input type="time" required data-k="end" value="${s.end}" aria-label="Ende Runde ${i + 1}">
-    <button class="btn small shrink" type="button" aria-label="Runde ${i + 1} entfernen">✕</button></div>`).join(''); };
-  draw();
-  $('rdList').addEventListener('input', ev => { slots[ev.target.closest('.row').dataset.i][ev.target.dataset.k] = ev.target.value; });
-  $('rdList').addEventListener('click', ev => { if (ev.target.closest('button')) { slots.splice(ev.target.closest('.row').dataset.i, 1); draw(); } });
-  $('rdAdd').addEventListener('click', () => {
-    const last = slots[slots.length - 1] || { start: '08:00', end: '09:00' };
-    const end = Math.min(23 * 60 + 59, 2 * minutes(last.end) - minutes(last.start));
-    slots.push({ id: DB.uuid(), start: last.end, end: hhmm(end).padStart(5, '0') });
-    draw();
-  });
-  $('rdForm').addEventListener('submit', async ev => {
+  modal.querySelector('#rdForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    slots.sort((a, b) => a.start.localeCompare(b.start));
-    const bad = slots.some((s, i) => s.end <= s.start || (i && s.start < slots[i - 1].end));
-    if (bad) { draw(); const e = modal.querySelector('.form-error'); e.textContent = 'Runden müssen vorwärts laufen und dürfen sich nicht überschneiden.'; e.hidden = false; return; }
+    const slots = Array.from({ length: Number(modal.querySelector('#rdCount').value) }, (_, i) => ({ id: ctx.slots[i]?.id || DB.uuid() }));
     await DB.save('bayProgram', { ...(ctx.days.find(d => d.date === ctx.date) || {}), id: `tag-${ctx.date}`, kind: 'day', date: ctx.date, slots });
     closeModal();
     renderProgramm();
@@ -377,12 +352,12 @@ async function renderProgrammPersonen() {
 }
 
 const planDays = ctx => [...new Set([...ctx.plans.map(p => p.date), ...ctx.starts.map(f => f.date)])].sort();
-// Ein Tag einer Person: geplante Runden und die wirklich geflogenen Starts, nach Uhrzeit
+// Ein Tag einer Person: erst die geplanten Runden, dann die wirklich geflogenen Starts nach Uhrzeit
 function dayLines(ctx, p, date) {
   const items = ctx.itemsOf(p.id, date);
   const lines = ctx.slotsOf(date).filter(s => items[s.id]).map(s => {
     const it = items[s.id], st = ctx.stations.find(x => x.id === it.st), pl = ctx.planes.find(x => x.id === it.pl);
-    return { from: s.start, when: slotLabel(s), what: st.name + (pl ? ` mit ${planeName(pl)}` : ''), more: [placeName(st), st.note].filter(Boolean).join(' · ') };
+    return { from: '', when: s.name, what: st.name + (pl ? ` mit ${planeName(pl)}` : ''), more: [placeName(st), st.note].filter(Boolean).join(' · ') };
   });
   for (const f of flightsOf(p, ctx.starts)) if (f.date === date && f.start)
     lines.push({ from: f.start, when: f.start + (f.land ? `–${f.land}` : ''), what: `🛫 Start mit ${f.aircraft}`, more: `Richtung ${f.direction} · ${FP_METHODS[f.method]}` });
@@ -467,6 +442,6 @@ function stationsHtml(ctx, area) {
   return ctx.stations.filter(s => s.area === area).map(s => `<h3 class="sub-title">🎯 Station ${esc(s.name)} heute</h3>${s.note ? `<p class="muted">${esc(s.note)}</p>` : ''}
     <ul class="list">${ctx.slots.map(r => {
       const who = ctx.people.filter(p => ctx.itemsOf(p.id)[r.id]?.st === s.id);
-      return `<li><span class="num">${slotLabel(r)}</span><span class="grow ${who.length ? '' : 'muted'}">${who.map(p => esc(p.name)).join(', ') || 'niemand eingeteilt'}</span></li>`;
+      return `<li><span class="num">${r.name}</span><span class="grow ${who.length ? '' : 'muted'}">${who.map(p => esc(p.name)).join(', ') || 'niemand eingeteilt'}</span></li>`;
     }).join('')}</ul>`).join('');
 }
