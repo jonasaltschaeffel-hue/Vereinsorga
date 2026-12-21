@@ -432,6 +432,8 @@ table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 }
 .pg-bar .grow { flex: 1; min-width: 0; }
 .list li.pg-person { align-items: flex-start; }
+.pg-wishes select { margin-top: 4px; }
+.pg-wishes label { display: block; margin-top: 8px; }
 .pg-person .chip { font-size: 14px; padding: 6px 11px; }
 .pg-round { margin-bottom: 8px; align-items: center; flex-wrap: nowrap; }
 .pg-round > input { min-width: 0; }

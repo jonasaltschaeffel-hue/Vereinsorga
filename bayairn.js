@@ -1,5 +1,5 @@
 // BayAirn: Teilnehmerliste (Anmeldung) mit Konto pro Person.
-// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn}   checkedIn = vor Ort angemeldet
+// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn, wishes, wishPlane}   checkedIn = vor Ort angemeldet, Wünsche siehe programm.js
 // bayBooking {participantId, kind: 'kosten' | 'zahlung', amount, text, date}
 // Getränke: Personen in der Getränkevergabe mit participantId gehören zu einem Teilnehmer.
 // Ihre Ausgaben erscheinen auf dessen Konto; bezahlt wird über das Konto.
@@ -228,7 +228,8 @@ async function renderBayAirn() {
 // ---------- Teilnehmer anlegen / bearbeiten, mit Konto ----------
 async function openBayParticipant(p) {
   const isNew = !p;
-  const ctx = await loadBay();
+  const [ctx, program] = await Promise.all([loadBay(), loadPg(dayKey(new Date()))]);
+  const wish = { id: p?.id || 'neu', wishes: p?.wishes || [], wishPlane: p?.wishPlane || '' };
   const funcs = [...new Set([...BAY_FUNCS, ...ctx.participants.map(x => x.func).filter(Boolean)])];
   const groups = [...new Set(ctx.participants.map(x => x.group).filter(Boolean))].sort();
   const acc = isNew ? null : bayAccount(p, ctx);
@@ -257,6 +258,8 @@ async function openBayParticipant(p) {
           <select id="bFunc">${funcs.map(f => `<option value="${esc(f)}" ${f === d.func ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
           <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
+      <h3 class="sub-title">Programmwünsche</h3>
+      ${wishFields(wish, program)}
       <div class="row" style="align-items:center">
         <div><label class="check" style="margin-top:22px"><input type="checkbox" id="bShirt" ${d.tshirt ? 'checked' : ''}> T-Shirt gewünscht</label></div>
         <div id="bSizeBox"><label for="bSize">Größe</label>
@@ -298,6 +301,7 @@ async function openBayParticipant(p) {
   const toggleSize = () => { $('bSizeBox').style.visibility = $('bShirt').checked ? 'visible' : 'hidden'; };
   $('bShirt').addEventListener('change', toggleSize);
   toggleSize();
+  bindWishes($('bayForm'), [wish], program, x => x); // gespeichert wird erst mit dem Formular
   if (isNew) $('bFirst').focus();
 
   $('bayForm').addEventListener('submit', async ev => {
@@ -313,7 +317,7 @@ async function openBayParticipant(p) {
     const rec = await DB.save('bayParticipant', {
       ...(p || {}), name, firstName, lastName, group: $('bGroup').value.trim(), age: ageVal === '' ? '' : Math.max(0, parseInt(ageVal, 10) || 0),
       func: $('bFunc').value.trim(), tshirt: $('bShirt').checked, size: $('bShirt').checked ? $('bSize').value : '',
-      note: $('bNote').value.trim(),
+      note: $('bNote').value.trim(), wishes: wish.wishes, wishPlane: wish.wishPlane,
     });
     toast(isNew ? `${name} angelegt` : 'Gespeichert');
     if (isNew) { closeModal(); renderBayAirn(); } else openBayParticipant(rec);

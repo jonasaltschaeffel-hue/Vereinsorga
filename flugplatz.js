@@ -24,7 +24,12 @@ const FP_LISTS = {
 };
 // Knopf im Fenster eines Bereichs, der auch eine Station hat
 const FP_PAGES = { '#/bayairn/anmeldung': '📝 Anmeldung', '#/bayairn/startliste': '🛫 Startliste', '#/bayairn/flugzeuge': '✈️ Flugzeuge' };
-const FP_LIST_AREAS = FP_AREAS.filter(a => a.list);
+// Geschleppt wird immer nur in eine Richtung: Ost und West haben eine gemeinsame Liste, die Richtung bestimmt den Platz
+const FP_TOW = { '05': 'fschlepp-west', '23': 'fschlepp-ost' };
+const towDir = id => Object.keys(FP_TOW).find(d => FP_TOW[d] === id);
+const dutyAreas = id => towDir(id) ? Object.values(FP_TOW) : [id];
+const areaName = id => towDir(id) ? 'F-Schlepp' : fpArea(id).name;
+const FP_LIST_AREAS = FP_AREAS.filter(a => a.list && a.id !== FP_TOW['05']);
 console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];
 const planeName = p => [p.name, p.reg].filter(Boolean).join(' ');
@@ -47,11 +52,11 @@ async function renderBayPlatz() {
   setTitle('BayAirn', '#/');
   const { stations, duties, people } = await loadPg(dayKey(new Date())), now = `${dayKey(new Date())}T${nowTime()}`;
   const hasStation = a => stations.some(s => s.area === a.id);
-  const count = id => duties.filter(d => d.area === id).length;
+  const listOf = id => duties.filter(d => dutyAreas(id).includes(d.area)), count = id => listOf(id).length;
   // Kurzfassung für die Liste: was gerade läuft oder als Nächstes kommt
   const summary = id => {
-    const next = duties.filter(d => d.area === id && (!d.date || span(d)[1] > now));
-    return next.slice(0, 3).map(d => `${d.date ? `${shortDay(d.date)} ${d.from}–${d.to} ` : ''}${esc(d.task)}: ${esc(dutyWho(d, people) || 'offen')}`).join(' · ')
+    const next = listOf(id).filter(d => !d.date || span(d)[1] > now);
+    return next.slice(0, 3).map(d => `${d.date ? `${shortDay(d.date)} ${d.from}–${d.to} ` : ''}${towDir(d.area) ? `Richtung ${towDir(d.area)} ` : ''}${esc(d.task)}: ${esc(dutyWho(d, people) || 'offen')}`).join(' · ')
       + (next.length > 3 ? ` · +${next.length - 3} weitere` : '') || (count(id) ? 'alles vorbei' : 'noch nichts eingetragen');
   };
   view.innerHTML = `
@@ -79,7 +84,7 @@ async function renderBayPlatz() {
     <div class="card">
       <h2>Dienste &amp; Plätze</h2>
       <ul class="list">${FP_LIST_AREAS.map(a => `<li><button class="fp-row" data-area="${a.id}" style="--c:${a.color}"><i></i>
-        <span class="grow"><strong>${esc(a.name)} · ${FP_LISTS[a.list].title}</strong><span class="muted">${summary(a.id)}</span></span><span class="muted">›</span></button></li>`).join('')}</ul>
+        <span class="grow"><strong>${esc(areaName(a.id))} · ${FP_LISTS[a.list].title}</strong><span class="muted">${summary(a.id)}</span></span><span class="muted">›</span></button></li>`).join('')}</ul>
     </div>`;
 
   const $ = id => document.getElementById(id);
@@ -106,20 +111,21 @@ async function openFpArea(id, edit) {
   const a = fpArea(id), list = FP_LISTS[a.list], l = { what: 'Aufgabe', who: 'Wer?', note: 'z. B. Treffpunkt', ...list };
   const ctx = await loadPg(dayKey(new Date())), { people } = ctx, staff = people.filter(canServe);
   const stations = stationsHtml(ctx, id);
-  const duties = ctx.duties.filter(d => d.area === id), chosen = [...(edit?.people || [])].filter(x => people.some(p => p.id === x));
+  const duties = ctx.duties.filter(d => dutyAreas(id).includes(d.area)), tow = towDir(edit?.area || id), chosen = [...(edit?.people || [])].filter(x => people.some(p => p.id === x));
   const modal = openModal(`
     <div class="modal-head">
-      <div class="grow"><h2>${esc(a.name)}</h2>${a.desc ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
+      <div class="grow"><h2>${esc(areaName(id))}</h2>${a.desc && !tow ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
     ${a.link || stations ? `<div class="action-row">${FP_PAGES[a.link] ? `<a class="btn primary" href="${a.link}">${FP_PAGES[a.link]}</a>` : ''}<a class="btn" href="#/bayairn/programm">🎯 Programm</a></div>` : ''}
     ${stations}
     ${list ? `<h3 class="sub-title">${l.title}</h3>
     <ul class="list">${duties.map(d => `<li><button class="fp-row" data-id="${d.id}">
-      <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${d.date ? `${shortDay(d.date)} · ${d.from}–${d.to} · ` : ''}${esc(dutyWho(d, people) || 'noch offen')}${d.note ? ` · ${esc(d.note)}` : ''}</span></span><span class="muted">✎</span></button></li>`).join('')
+      <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${d.date ? `${shortDay(d.date)} · ${d.from}–${d.to} · ` : ''}${towDir(d.area) ? `Richtung ${towDir(d.area)} · ` : ''}${esc(dutyWho(d, people) || 'noch offen')}${d.note ? ` · ${esc(d.note)}` : ''}</span></span><span class="muted">✎</span></button></li>`).join('')
       || '<li><span class="muted">Noch nichts eingetragen.</span></li>'}</ul>
     <h3 class="sub-title">${edit ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h3>
     <form id="fpForm" class="ev-form">
+      ${tow ? `<div class="seg" role="radiogroup" aria-label="Startrichtung">${FP_DIRECTIONS.map(d => `<label><input type="radio" name="tow" value="${d}" ${d === tow ? 'checked' : ''}><span>Richtung ${d}</span></label>`).join('')}</div>` : ''}
       <div class="row">
         <div><label for="fpTask">${l.what}</label><input id="fpTask" required maxlength="80" autocomplete="off" value="${esc(edit?.task || '')}" placeholder="${l.ex}"></div>
         ${l.place ? `<div><label for="fpWho">${l.who}</label><input id="fpWho" list="fpPeople" maxlength="120" autocomplete="off" value="${esc(edit?.who || '')}" placeholder="Name(n)">${participantOptions(people)}</div>` : ''}
@@ -166,6 +172,7 @@ async function openFpArea(id, edit) {
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
     const task = $('fpTask').value.trim();
     if (!task) return $('fpTask').focus();
+    const area = tow ? FP_TOW[modal.querySelector('[name=tow]:checked').value] : id;
     let data = { who: $('fpWho')?.value.trim() || '' };
     if (!l.place) {
       data = { ...when(), people: chosen };
@@ -175,9 +182,15 @@ async function openFpArea(id, edit) {
         if (!canServe(p)) return err(`${p.name} ist „Teilnehmer“ und kann nicht für Dienste eingeteilt werden.`);
         if (d) return err(`${p.name} hat da schon Dienst: ${dutyTitle(d)}, ${shortDay(d.date)} ${d.from}–${d.to}.`);
       }
+      // Nur eine Schlepprichtung zur selben Zeit: überlappende Einträge ziehen mit um
+      const flip = [];
+      if (tow) for (let more = [data]; more.length; flip.push(...more))
+        more = duties.filter(d => d.id !== edit?.id && !flip.includes(d) && d.date && d.area !== area && more.some(x => overlaps(x, d)));
+      if (flip.length && !confirm(`Geschleppt wird nur in eine Richtung. In dieser Zeit ist schon Richtung ${towDir(flip[0].area)} eingetragen:\n${flip.map(d => `${d.from}–${d.to} ${d.task} (${dutyWho(d, people) || 'offen'})`).join('\n')}\n\nAlles auf Richtung ${towDir(area)} umstellen?`)) return;
+      for (const d of flip) await DB.save('bayDuty', { ...d, area });
       fpDutyDay = data.date;
     }
-    await DB.save('bayDuty', { ...(edit || {}), area: id, task, ...data, note: $('fpNote').value.trim() });
+    await DB.save('bayDuty', { ...(edit || {}), area, task, ...data, note: $('fpNote').value.trim() });
     toast('Gespeichert');
     openFpArea(id);
   });

@@ -4,7 +4,8 @@
 //   kind 'day'     {id: 'tag-<Datum>', date, slots: [{id, from, to}]}   Runden eines Tages der Reihe nach; Uhrzeiten sind freiwillig
 //   kind 'plan'    {id: 'plan-<Datum>-<Teilnehmer>', date, person, items: {<Runde>: {st, pl, fix}}}
 //                  st = Station, pl = Flugzeug (nur beim Fliegen), fix = von Hand gesetzt
-// Wünsche stehen beim Teilnehmer: bayParticipant.wishes = [Station, …], der wichtigste zuerst.
+// Wünsche stehen beim Teilnehmer: bayParticipant.wishes = [Station, …], der wichtigste zuerst (Fliegen steht immer vorn),
+//   wishPlane = gewünschtes Flugzeug oder leer. Ist es voll, gibt es ein anderes.
 // Recht: „bayairn“.
 
 const PG_FLY = 'station-fliegen';
@@ -57,7 +58,7 @@ async function loadPg(date) {
 const openSlots = (ctx, from) => ctx.date < dayKey(new Date()) ? [] : ctx.slots.slice(Math.max(0, ctx.slots.findIndex(s => s.id === from)));
 
 // ---------- Planer ----------
-// people: [{id, name, wishes}], kept: Map id → schon belegte Runden, history: Map id → {Station: wie oft an anderen Tagen}
+// people: [{id, name, wishes, wishPlane}], kept: Map id → schon belegte Runden, history: Map id → {Station: wie oft an anderen Tagen}
 // blocked: Map id → Menge der Runden, in denen die Person Dienst hat
 // 1. Wünsche der Reihe nach erfüllen, 2. Lücken füllen. Mehrere Anläufe mit gemischter Reihenfolge, der beste gewinnt.
 // Fliegen gibt es nur auf Wunsch.
@@ -78,7 +79,7 @@ function planProgram({ people, slots, stations, planes, kept, history, blocked =
       }
       const isPilot = pl => pl.pilots.some(x => norm(x) === norm(p.name));
       const [first] = planes.filter(pl => mayFly(p, pl)).map(pl => ({ pl, free: planeSeats(pl) - (used.get(`${slot}|${pl.id}`) || 0) }))
-        .filter(x => x.free > 0).sort((a, b) => isPilot(b.pl) - isPilot(a.pl) || b.free - a.free);
+        .filter(x => x.free > 0).sort((a, b) => (b.pl.id === p.wishPlane) - (a.pl.id === p.wishPlane) || isPilot(b.pl) - isPilot(a.pl) || b.free - a.free);
       return first ? { it: { st: st.id, pl: first.pl.id, fix: false }, free: first.free } : null;
     };
     const visits = (p, st) => Object.values(items.get(p.id)).filter(it => it.st === st).length;
@@ -89,7 +90,7 @@ function planProgram({ people, slots, stations, planes, kept, history, blocked =
       for (const p of order.filter(x => x.wishes[k]).sort((a, b) => past(a, a.wishes[k]) - past(b, b.wishes[k]))) {
         const st = stations.find(s => s.id === p.wishes[k]);
         if (!st || visits(p, st.id)) continue;
-        const [spot] = slots.filter(s => !items.get(p.id)[s.id]).map(s => ({ s, ...seat(p, s.id, st) })).filter(x => x.it).sort((a, b) => b.free - a.free);
+        const [spot] = slots.filter(s => !items.get(p.id)[s.id]).map(s => ({ s, ...seat(p, s.id, st) })).filter(x => x.it).sort((a, b) => (b.it.pl === p.wishPlane) - (a.it.pl === p.wishPlane) || b.free - a.free);
         if (spot) book(p.id, spot.s.id, spot.it);
       }
     }
@@ -112,6 +113,7 @@ function planProgram({ people, slots, stations, planes, kept, history, blocked =
         wishes++;
         if (visits(p, st)) { met++; any = 1; score += 100 / (k + 1) / (1 + past(p, st)); }
       });
+      if (p.wishPlane && Object.values(items.get(p.id)).some(it => it.pl === p.wishPlane)) score += 40;
       if (p.wishes.length && !any) score -= 300; // niemand soll ganz leer ausgehen
       score += Object.keys(items.get(p.id)).length;
     }
@@ -153,7 +155,12 @@ async function autoPlan(ctx) {
   }));
   const res = planProgram({ people, slots, stations: ctx.stations, planes: ctx.planes, kept, history, blocked });
   await savePlans(ctx, new Map([...kept, ...res.items]));
-  toast(res.wishes ? `Programm erstellt: ${res.met} von ${res.wishes} Wünschen erfüllt` : 'Programm erstellt – noch ohne Wünsche');
+  // Wer fliegt, aber nicht im gewünschten Flugzeug
+  const other = people.filter(p => {
+    const own = Object.values(res.items.get(p.id)).filter(it => it.pl);
+    return p.wishPlane && own.length && !own.some(it => it.pl === p.wishPlane);
+  }).length;
+  toast(res.wishes ? `Programm erstellt: ${res.met} von ${res.wishes} Wünschen erfüllt${other ? `, ${other}× anderes Flugzeug als gewünscht` : ''}` : 'Programm erstellt – noch ohne Wünsche');
 }
 
 // ---------- Seite: Verteilen ----------
@@ -177,7 +184,7 @@ async function renderProgramm() {
     const band = bayBand(p.age), it = here(p), clash = it && ctx.busy(p.id, slot);
     const today = slot.from ? [] : ctx.duties.filter(d => d.date === pg.day && d.people?.includes(p.id));
     return `<button class="pg-chip ${pg.pick === p.id ? 'picked' : ''}" data-p="${p.id}" aria-pressed="${pg.pick === p.id}">
-      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}</button>`;
+      <i class="band ${band?.css || ''}"></i>${esc(p.name)}${it && p.wishes?.includes(it.st) && (!it.pl || !p.wishPlane || it.pl === p.wishPlane) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${clash ? `<span title="${esc(dutyText(clash))}">⚠️ Dienst</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}</button>`;
   };
   const zone = (st, pl, list, empty) => `<div class="pg-zone" data-st="${st}" data-pl="${pl}">${list.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>`;
   const count = (n, cap) => `<span class="num ${n > cap ? 'pg-over' : 'muted'}">${n} / ${cap}</span>`;
@@ -337,20 +344,32 @@ function openSlotsEditor(ctx) {
 }
 
 // ---------- Seite: Wünsche & Pläne ----------
-const wishChips = (p, stations) => `<div class="chips pg-wishes" data-id="${p.id}">${stations.map(s => {
-  const i = (p.wishes || []).indexOf(s.id);
-  return `<button type="button" class="chip ${i >= 0 ? 'active' : ''}" data-st="${s.id}" aria-pressed="${i >= 0}">${i >= 0 ? `${i + 1}. ` : ''}${esc(s.name)}</button>`;
-}).join('')}</div>`;
-// Antippen hängt den Wunsch hinten an, nochmal antippen nimmt ihn weg
-function bindWishes(root, people, stations) {
-  root.addEventListener('click', async ev => {
-    const b = ev.target.closest('.pg-wishes .chip');
-    if (!b) return;
-    const box = b.closest('.pg-wishes'), p = people.find(x => x.id === box.dataset.id), st = b.dataset.st;
-    const old = (p.wishes || []).filter(w => stations.some(s => s.id === w));
-    p.wishes = old.includes(st) ? old.filter(w => w !== st) : [...old, st];
-    box.outerHTML = wishChips(p, stations);
-    Object.assign(p, await DB.save('bayParticipant', p));
+const stationWishes = (p, stations) => (p.wishes || []).filter(w => w !== PG_FLY && stations.some(s => s.id === w));
+const wishFields = (p, { stations, planes }) => {
+  const own = stationWishes(p, stations), fly = p.wishes?.includes(PG_FLY) && (planes.some(x => x.id === p.wishPlane) ? p.wishPlane : 'egal');
+  const opt = (v, text) => `<option value="${v}" ${v === (fly || '') ? 'selected' : ''}>${esc(text)}</option>`;
+  return `<div class="pg-wishes" data-id="${p.id}"><span class="muted">Stationen</span><div class="chips">${stations.filter(s => s.id !== PG_FLY).map(s => {
+    const i = own.indexOf(s.id);
+    return `<button type="button" class="chip ${i >= 0 ? 'active' : ''}" data-st="${s.id}" aria-pressed="${i >= 0}">${i >= 0 ? `${i + 1}. ` : ''}${esc(s.name)}</button>`;
+  }).join('')}</div>${stations.some(s => s.id === PG_FLY) ? `<label class="muted">Fliegen<select>${opt('', 'Möchte nicht fliegen')}${opt('egal', 'Ja, Flugzeug egal')}${planes.map(x =>
+    opt(x.id, planeName(x) + (x.twoSeat ? '' : ' (Einsitzer, nur zugewiesene Piloten)'))).join('')}</select></label>` : ''}</div>`;
+};
+// Station antippen hängt den Wunsch hinten an, nochmal antippen nimmt ihn weg
+function bindWishes(root, people, ctx, save = p => DB.save('bayParticipant', p)) {
+  const update = async (box, fly, change) => {
+    const p = people.find(x => x.id === box.dataset.id), own = change(stationWishes(p, ctx.stations));
+    p.wishes = [...(fly ? [PG_FLY] : []), ...own];
+    p.wishPlane = fly === 'egal' ? '' : fly;
+    box.outerHTML = wishFields(p, ctx);
+    Object.assign(p, await save(p));
+  };
+  root.addEventListener('click', ev => {
+    const c = ev.target.closest('.pg-wishes .chip'), box = c?.closest('.pg-wishes'), st = c?.dataset.st;
+    if (c) update(box, box.querySelector('select')?.value || '', own => own.includes(st) ? own.filter(w => w !== st) : [...own, st]);
+  });
+  root.addEventListener('change', ev => {
+    const box = ev.target.closest('.pg-wishes');
+    if (box) update(box, ev.target.value, own => own);
   });
 }
 
@@ -361,18 +380,18 @@ async function renderProgrammPersonen() {
   view.innerHTML = `${pgTabs('/personen')}
     <div class="card">
       <div class="action-row"><a class="btn" href="#/bayairn/anmeldung">＋ Teilnehmer anlegen</a><button class="btn" id="pgAll" ${ctx.people.length ? '' : 'disabled'}>🖨 Alle Pläne drucken</button></div>
-      <p class="muted" style="margin:10px 0 0">Tippe die Wünsche in der Reihenfolge an, wie wichtig sie sind. Geflogen wird nur, wer es sich wünscht. Danach unter „Verteilen“ auf „✨ Automatisch planen“.</p>
+      <p class="muted" style="margin:10px 0 0">Tippe die Stationen in der Reihenfolge an, wie wichtig sie sind. Fliegen bekommt nur, wer es sich wünscht. Danach unter „Verteilen“ auf „✨ Automatisch planen“.</p>
       <input type="search" id="pgSearch" placeholder="🔍 Name oder Verein suchen …" autocomplete="off" value="${esc(pg.query)}" style="margin-top:12px">
       <ul class="list" id="pgPeople"></ul>
     </div>`;
   const list = document.getElementById('pgPeople');
   const draw = () => {
     const q = norm(pg.query), found = ctx.people.filter(p => !q || norm(`${p.name} ${p.group || ''}`).includes(q));
-    list.innerHTML = found.map(p => `<li class="pg-person"><div class="grow"><strong>${esc(p.name)}</strong>${wishChips(p, ctx.stations)}</div>
+    list.innerHTML = found.map(p => `<li class="pg-person"><div class="grow"><strong>${esc(p.name)}</strong>${wishFields(p, ctx)}</div>
       <button class="btn small" data-plan="${p.id}">Plan</button></li>`).join('') || `<li><span class="muted">${ctx.people.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer.'}</span></li>`;
   };
   draw();
-  bindWishes(list, ctx.people, ctx.stations);
+  bindWishes(list, ctx.people, ctx);
   list.addEventListener('click', ev => { const b = ev.target.closest('[data-plan]'); if (b) openPersonPlan(b.dataset.plan, renderProgrammPersonen); });
   document.getElementById('pgSearch').addEventListener('input', ev => { pg.query = ev.target.value; draw(); });
   document.getElementById('pgAll').addEventListener('click', () => printPlans(ctx, ctx.people, planDays(ctx)));
@@ -389,7 +408,7 @@ function dayLines(ctx, p, date) {
   for (const f of flightsOf(p, ctx.starts)) if (f.date === date && f.start)
     lines.push({ from: f.start, when: f.start + (f.land ? `–${f.land}` : ''), what: `🛫 Start mit ${f.aircraft}`, more: `Richtung ${f.direction} · ${FP_METHODS[f.method]}` });
   for (const d of ctx.duties) if (d.date === date && d.people?.includes(p.id))
-    lines.push({ from: d.from, when: `${d.from}–${d.to}`, what: dutyTitle(d), more: [fpArea(d.area)?.name, d.note].filter(Boolean).join(' · ') });
+    lines.push({ from: d.from, when: `${d.from}–${d.to}`, what: dutyTitle(d), more: [fpArea(d.area)?.name, towDir(d.area) && `Richtung ${towDir(d.area)}`, d.note].filter(Boolean).join(' · ') });
   return lines.sort((a, b) => a.from.localeCompare(b.from));
 }
 
@@ -400,12 +419,12 @@ async function openPersonPlan(id, onClose) {
   const modal = openModal(`
     <div class="modal-head"><div class="grow"><h2>${esc(p.name)}</h2>${p.group ? `<span class="muted">${esc(p.group)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
-    <h3 class="sub-title">Programmwünsche</h3>${wishChips(p, ctx.stations)}
+    <h3 class="sub-title">Programmwünsche</h3>${wishFields(p, ctx)}
     ${days.map(([d, l]) => `<h3 class="sub-title">${dayLabel(d)}</h3><ul class="list">${l.map(x => `<li><span class="num">${x.when}</span>
       <span class="grow"><strong>${esc(x.what)}</strong>${x.more ? `<br><span class="muted">${esc(x.more)}</span>` : ''}</span></li>`).join('')}</ul>`).join('')
       || '<h3 class="sub-title">Programm</h3><p class="muted">Noch nichts geplant.</p>'}
     <div class="modal-actions"><span class="grow"></span><button class="btn" id="ppPrint" ${days.length ? '' : 'disabled'}>🖨 Drucken</button><button class="btn primary" data-close>Fertig</button></div>`, { onClose });
-  bindWishes(modal, [p], ctx.stations);
+  bindWishes(modal, [p], ctx);
   modal.querySelector('#ppPrint').addEventListener('click', () => printPlans(ctx, [p], days.map(([d]) => d)));
 }
 
