@@ -131,9 +131,17 @@ async function savePlans(ctx, changes) {
   }
 }
 
+const dayOver = ctx => ctx.date < dayKey(new Date()) || (ctx.date === dayKey(new Date()) && nowTime() >= ctx.to);
+// Womit die Seite aufgeht: der nächste Tag mit Programmzeit oder Rahmenprogramm, sonst heute
+async function firstDay() {
+  const ctx = await loadPg(dayKey(new Date()));
+  return [...ctx.days, ...ctx.frames].map(x => x.date).filter(d => d > ctx.date || (d === ctx.date && !dayOver(ctx))).sort()[0] || ctx.date;
+}
+
 async function autoPlan(ctx) {
-  const today = dayKey(new Date()), now = ctx.date === today ? nowTime() : ''; // heute zählt nur, was noch kommt
-  if (ctx.date < today) return toast('Dieser Tag ist schon vorbei');
+  const now = ctx.date === dayKey(new Date()) ? nowTime() : ''; // heute zählt nur, was noch kommt
+  if (dayOver(ctx)) return toast('Die Programmzeit an diesem Tag ist vorbei. Bitte oben einen anderen Tag wählen.');
+  if (ctx.units.length && !ctx.units.some(u => u.sessions.some(s => s.from >= now))) return toast('An diesem Tag ist keine Zeit mehr frei. Bitte Programmzeit und Rahmenprogramm prüfen.');
   const all = ctx.people.filter(signsUp);
   if (!all.length) return toast('Es gibt noch keine Teilnehmer');
   // Dienst geht vor
@@ -148,7 +156,7 @@ async function autoPlan(ctx) {
   const { items } = planProgram({ people, kept });
   await savePlans(ctx, items);
   const left = all.map(p => ctx.missing(p, items.get(p.id))), fly = left.filter(x => x.fly).length, prog = left.filter(x => x.prog).length;
-  toast(fly || prog ? `Programm erstellt. Kein Platz mehr: ${[fly && `${fly}× Fliegen`, prog && `${prog}× Programm`].filter(Boolean).join(', ')}` : 'Programm erstellt: Alle sind eingeplant');
+  toast(fly || prog ? `Programm erstellt. Kein Platz mehr: ${[fly && `${fly}× Fliegen`, prog && `${prog}× Programm`].filter(Boolean).join(', ')}` : [...items.values()].some(x => x.fly || x.prog) ? 'Programm erstellt: Alle sind eingeplant' : 'Nichts zu tun: Alle sind schon an einem anderen Tag eingeplant');
 }
 
 // ---------- Seite: Verteilen ----------
@@ -160,16 +168,17 @@ const placeName = st => { const n = fpArea(st.area)?.name || ''; return n === st
 
 async function renderProgramm() {
   setTitle('Programm', '#/bayairn');
-  pg.day ||= dayKey(new Date());
+  pg.day ||= await firstDay();
   const ctx = await loadPg(pg.day), people = ctx.people.filter(signsUp);
   if (!people.some(p => p.id === pg.pick)) pg.pick = '';
   const items = new Map(people.map(p => [p.id, ctx.itemsOf(p.id)])), missing = new Map(people.map(p => [p.id, ctx.missing(p)]));
   const dutyText = d => `${dutyTitle(d)}, ${d.from}–${d.to}`, frameText = f => `${f.name}, ${frameTime(f)}`;
   // Was die Person an diesem Tag schon hat
   const dayOf = p => Object.values(items.get(p.id)).sort((a, b) => a.from.localeCompare(b.from)).map(it => `${it.from} ${ctx.itemName(it)}`).join(' · ');
+  const otherDays = p => ctx.plans.filter(x => x.person === p.id && x.date !== pg.day && Object.keys(ctx.itemsOf(p.id, x.date)).length).map(x => shortDay(x.date)).join(', ');
   // it = Einteilung, in deren Feld die Person steht; ohne it steht sie oben in einer Liste
   const chip = (p, it) => {
-    const duty = it && ctx.busy(p.id, it), frame = it && ctx.frameAt(it), day = dayOf(p);
+    const duty = it && ctx.busy(p.id, it), frame = it && ctx.frameAt(it), day = [dayOf(p), !it && otherDays(p) && `eingeplant am ${otherDays(p)}`].filter(Boolean).join(' · ');
     const today = it ? [] : ctx.shifts.filter(d => d.date === pg.day && d.people.includes(p.id));
     return `<button class="pg-chip ${pg.pick === p.id ? 'picked' : ''}" data-p="${p.id}" aria-pressed="${pg.pick === p.id}" ${it ? `title="${esc(day)}"` : ''}>
       <i class="band ${bayBand(p.age)?.css || ''}"></i>${esc(p.name)}${it && (it.pl ? it.pl === p.wishPlane : p.wishes?.includes(it.st)) ? '<span title="Wunsch">⭐</span>' : ''}${it?.fix ? '<span title="Von Hand gesetzt">📌</span>' : ''}${duty || frame ? `<span title="${esc(duty ? dutyText(duty) : frameText(frame))}">⚠️ ${duty ? 'Dienst' : esc(frame.name)}</span>` : ''}${today.map(d => `<span title="${esc(dutyText(d))}">🕘 ${d.from}–${d.to}</span>`).join('')}${!it && day ? `<small>${esc(day)}</small>` : ''}</button>`;
@@ -183,7 +192,7 @@ async function renderProgramm() {
     return `<div class="pg-times">${[...all].sort(([a], [b]) => a.localeCompare(b)).map(([text, s]) => {
       const list = here.filter(p => when(items.get(p.id)[k]) === text);
       return `<div class="pg-zone pg-time" data-st="${u.st}" data-pl="${u.pl}" data-from="${s.from}" data-to="${s.to}" data-free="${u.cap - list.length}"><span class="num">${text}<span class="${list.length > u.cap ? 'pg-over' : 'muted'}">${list.length} / ${u.cap}</span></span>${list.map(p => chip(p, items.get(p.id)[k])).join('')}</div>`;
-    }).join('') || '<p class="muted">Passt nicht in die Programmzeit dieses Tages.</p>'}</div>`;
+    }).join('') || '<p class="muted">Passt an diesem Tag nicht zwischen Programmzeit und Rahmenprogramm.</p>'}</div>`;
   };
   const flown = ctx.starts.filter(f => f.date === pg.day && f.start).length, picked = people.find(p => p.id === pg.pick);
 
@@ -196,6 +205,7 @@ async function renderProgramm() {
         <button class="btn shrink" id="pgPrint">🖨 Pläne drucken</button>
         <button class="btn danger shrink" id="pgClear">Tag leeren</button>
       </div>
+      ${dayOver(ctx) ? '<p style="margin:10px 0 0">⚠️ Die Programmzeit an diesem Tag ist vorbei. Wähle oben den Tag, den du planen willst.</p>' : ''}
       ${ctx.stations.length > 1 ? '' : '<p style="margin:10px 0 0">⚠️ Es sind noch keine Programme angelegt. <a href="#/bayairn/programm/stationen">Programme anlegen</a></p>'}
       <p class="muted" style="margin:10px 0 0">Jeder fliegt einmal und macht bei einem Programm mit, über alle Tage gezählt.
         Person auf eine Uhrzeit ziehen (am Handy kurz gedrückt halten) – oder erst die Person, dann die Uhrzeit antippen. Zurück in die Liste oben nimmt Flug oder Programm wieder weg.
@@ -374,7 +384,7 @@ function bindWishes(root, people, ctx, save = p => DB.save('bayParticipant', p))
 
 async function renderProgrammPersonen() {
   setTitle('Programm', '#/bayairn');
-  pg.day ||= dayKey(new Date());
+  pg.day ||= await firstDay();
   const ctx = await loadPg(pg.day), people = ctx.people.filter(signsUp);
   view.innerHTML = `${pgTabs('/personen')}
     <div class="card">
