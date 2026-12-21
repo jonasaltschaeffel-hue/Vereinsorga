@@ -45,6 +45,8 @@ const byDuty = (a, b) => `${a.date || ''}${a.from || ''}`.localeCompare(`${b.dat
 // Einzelne Einsätze eines Dienstes: je Person ein Eintrag {…Dienst, date, from, to, people: [ID], shift}, nach Mitternacht am nächsten Tag
 const shiftsOf = d => (d.shifts || (d.people || []).map(id => ({ id, from: d.from, to: d.to }))).map(s =>
   ({ ...d, shift: s, people: [s.id], from: s.from, to: s.to, date: s.from < d.from ? nextDay(d.date) : d.date }));
+// „Nicht besetzt“ steht wie eine Person im Dienst: in dieser Zeit wird niemand gebraucht
+const NOBODY = { id: 'niemand', name: 'Nicht besetzt' };
 const dutyWho = (d, people) => shiftsOf(d).sort(byDuty).map(s => { const p = people.find(x => x.id === s.shift.id); return p && p.name + (s.from === d.from && s.to === d.to ? '' : ` ${s.from}–${s.to}`); }).filter(Boolean).join(', ') || d.who || '';
 const dutyTitle = d => `${FP_LISTS[fpArea(d.area)?.list]?.title || 'Dienst'}: ${d.task}`;
 // Der Dienst, der eine Person in dieser Zeit sperrt

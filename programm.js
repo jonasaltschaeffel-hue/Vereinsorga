@@ -38,7 +38,7 @@ async function loadPg(date) {
   const slotsOf = d => ((days.find(x => x.date === d) || days.filter(x => x.date < d).pop())?.slots || PG_SLOTS).map(({ id, from = '', to = '' }, i) =>
     ({ id, from, to, name: `Runde ${i + 1}`, label: `Runde ${i + 1}${from && ` · ${from}–${to}`}` }));
   const flying = planes.filter(p => p.flies).sort(byPlane);
-  const shifts = duties.filter(d => d.date).flatMap(shiftsOf).filter(s => people.some(p => p.id === s.shift.id)).sort(byDuty);
+  const shifts = duties.filter(d => d.date).flatMap(shiftsOf).filter(s => [NOBODY, ...people].some(p => p.id === s.shift.id)).sort(byDuty);
   const ctx = { date, people, planes: flying, starts, duties, shifts, stations, days, slotsOf, slots: slotsOf(date),
     // Ins Programm kommen nur Teilnehmer; Pläne von Leuten, die inzwischen Funktionäre sind, zählen nicht
     plans: recs.filter(r => r.kind === 'plan' && !r.deleted && people.some(p => p.id === r.person && signsUp(p))) };
@@ -252,7 +252,16 @@ async function renderProgramm() {
     await savePlans(ctx, [[pid, next]]);
     renderProgramm();
   };
-  bindPgDrag($('pgBoard'), move);
+  // Grün: geht. Rot: die Person hat in dieser Runde Dienst. Ohne Farbe: Einsitzer, für den sie nicht zugewiesen ist
+  const mark = pid => {
+    const p = people.find(x => x.id === pid), duty = ctx.busy(pid, slot);
+    view.querySelectorAll('.pg-zone[data-st]:not([data-st=""])').forEach(z => {
+      const plane = ctx.planes.find(x => x.id === z.dataset.pl);
+      if (duty) { z.classList.add('drag-no'); z.dataset.why = `${p.name} hat in dieser Zeit Dienst (${dutyText(duty)})`; } else if (!plane || mayFly(p, plane)) z.classList.add('drag-ok');
+    });
+  };
+  bindPgDrag($('pgBoard'), move, mark);
+  if (pg.pick) mark(pg.pick);
   $('pgBoard').addEventListener('click', ev => {
     const c = ev.target.closest('.pg-chip'), z = ev.target.closest('.pg-zone');
     if (pg.pick && z && c?.dataset.p !== pg.pick) return move(pg.pick, z);
@@ -261,8 +270,8 @@ async function renderProgramm() {
 }
 
 // Ziehen mit Maus, Stift und Finger (Finger: kurz halten, sonst wird gescrollt)
-// bottom: untere Kante, an der beim Ziehen weitergescrollt wird
-function bindPgDrag(board, drop, bottom = () => innerHeight) {
+// mark(Person, Chip) setzt beim Losziehen „drag-ok“ und „drag-no“ (mit data-why) an die Ziele; bottom: Kante, an der weitergescrollt wird
+function bindPgDrag(board, drop, mark, bottom = () => innerHeight) {
   let drag = null;
   const zoneAt = ev => document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.pg-zone');
   const begin = () => {
@@ -272,12 +281,19 @@ function bindPgDrag(board, drop, bottom = () => innerHeight) {
     g.classList.add('pg-ghost');
     document.body.append(g);
     drag.chip.classList.add('dragging');
+    clearMarks();
+    mark(drag.chip.dataset.p, drag.chip);
     drag.scroll = setInterval(() => { if (drag.y < 90) scrollBy(0, -14); else if (drag.y > bottom() - 70 && drag.y < bottom()) scrollBy(0, 14); }, 30);
     follow();
   };
   const follow = () => { drag.ghost.style.transform = `translate(${drag.x + 8}px, ${drag.y - 44}px)`; };
+  const clearMarks = () => {
+    board.querySelectorAll('.drag-ok, .drag-no').forEach(z => z.classList.remove('drag-ok', 'drag-no'));
+    board.querySelectorAll('.dp-busy').forEach(x => x.remove());
+  };
   const end = () => {
     if (!drag) return;
+    if (drag.on) clearMarks();
     clearTimeout(drag.hold); clearInterval(drag.scroll);
     drag.ghost?.remove(); drag.chip.classList.remove('dragging');
     document.querySelectorAll('.pg-zone.over').forEach(z => z.classList.remove('over'));
@@ -306,11 +322,12 @@ function bindPgDrag(board, drop, bottom = () => innerHeight) {
     }, opt);
     addEventListener('pointerup', e => {
       if (e.pointerId !== drag.id) return;
-      const { on, chip: c } = drag, z = on && zoneAt(e);
+      const { on, chip: c } = drag, z = on && zoneAt(e), no = z && z.classList.contains('drag-no');
       end();
       if (!on) return;
       addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(80) }); // kein Antippen nach dem Ziehen
-      if (z) drop(c.dataset.p, z, c, e.clientX);
+      if (no) toast(z.dataset.why);
+      else if (z) drop(c.dataset.p, z, c, e.clientX);
     }, opt);
     addEventListener('pointercancel', end, opt);
   });
