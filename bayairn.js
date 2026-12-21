@@ -103,7 +103,7 @@ const saldoText = s => s > 0.004 ? `offen ${euro(s)}` : s < -0.004 ? `Guthaben $
 const saldoClass = s => s > 0.004 ? 'open' : s < -0.004 ? 'credit' : 'zero';
 
 async function renderBayAirn() {
-  setTitle('BayAirn', '#/');
+  setTitle('Anmeldung', '#/bayairn');
   const ctx = await loadBay();
   const { participants } = ctx;
   const accounts = new Map(participants.map(p => [p.id, bayAccount(p, ctx)]));

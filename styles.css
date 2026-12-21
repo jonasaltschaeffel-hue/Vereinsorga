@@ -391,6 +391,35 @@ table.account td.pos { color: var(--ok); }
 table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 #baySearch { margin-bottom: 4px; }
 
+/* 3D-Flugplatz */
+.fp-map {
+  position: relative; overflow: hidden; height: clamp(340px, 68vh, 760px); width: min(1400px, 100vw - 32px); left: 50%; transform: translateX(-50%);
+  border-radius: var(--radius); border: 1px solid var(--line); background: linear-gradient(#a9c9e6, #dbe7f0 45%);
+}
+.fp-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.fp-canvas:active { cursor: grabbing; }
+.fp-labels { position: absolute; inset: 0; pointer-events: none; }
+.fp-label {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 7px; pointer-events: auto; cursor: pointer; white-space: nowrap;
+  font-size: 13px; font-weight: 600; padding: 6px 10px; color: #fff; background: rgba(18, 26, 36, .84); border: 1px solid rgba(255, 255, 255, .22); border-radius: 8px;
+}
+.fp-label::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1.5px; height: var(--stem); background: rgba(255, 255, 255, .8); pointer-events: none; }
+.fp-label:hover, .fp-label:focus-visible { background: #1f5fa8; z-index: 1; }
+.fp-label i, .fp-row i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .75); }
+.fp-row i { box-shadow: 0 0 0 1px var(--muted); }
+.fp-label b { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(255, 255, 255, .22); }
+.fp-top { position: absolute; left: 12px; top: 12px; right: 70px; display: flex; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+.fp-top .btn { pointer-events: auto; }
+.fp-zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.fp-zoom .btn { width: 44px; height: 44px; padding: 0; font-size: 20px; }
+.fp-wait { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 20px; text-align: center; color: #33475b; pointer-events: none; }
+.fp-credit { font-size: 12px; margin: 6px 0 14px; }
+.fp-credit a { color: inherit; }
+.fp-links { margin-bottom: 14px; }
+.fp-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fp-row strong, .fp-row .grow .muted { display: block; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .fp-label { font-size: 11px; padding: 4px 7px; gap: 5px; } }
+
 /* ---------- Cocktails ---------- */
 .tag.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .ct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }

@@ -10,7 +10,7 @@ const backBtn = document.getElementById('backBtn');
 const DRINK_PERMS = ['ausgabe', 'einrichtung', 'abrechnung', 'statistik'];
 const MODULES = [
   { id: 'getraenke', href: '#/getraenke', emoji: '🥤', name: 'Getränkevergabe', desc: 'Personen, Getränke, Ausgabe, Abrechnung', perms: DRINK_PERMS, hideable: true },
-  { id: 'bayairn', href: '#/bayairn', emoji: '✈️', name: 'BayAirn', desc: 'Teilnehmer, Anmeldung & Konten', perms: ['bayairn'], hideable: true },
+  { id: 'bayairn', href: '#/bayairn', emoji: '✈️', name: 'BayAirn', desc: 'Flugplatz, Anmeldung & Startliste', perms: ['bayairn'], hideable: true },
   { id: 'cocktails', href: '#/cocktails', emoji: '🍹', name: 'Cocktails', desc: 'Rezepte, Essen & Getränkekarte', perms: ['cocktails', 'cocktails_bearbeiten'], hideable: true },
   { id: 'kalender', href: '#/kalender', emoji: '📅', name: 'Kalender', desc: 'Termine & Veranstaltungen', perms: ['kalender', 'kalender_bearbeiten'], hideable: true },
   { id: 'winterarbeit', href: '#/winterarbeit', emoji: '❄️', name: 'Winterarbeit', desc: 'Aufgaben für Flugzeuge, Fahrzeuge & Infrastruktur', perms: ['winterarbeit', 'winterarbeit_verwalten'], hideable: true },
@@ -1877,7 +1877,12 @@ const ROUTES = {
   'getraenke/statistik': { render: renderStatistik, perms: ['statistik'], module: 'getraenke' },
   'ausgabe': { render: renderAusgabe, perms: ['ausgabe'], module: 'getraenke' },
   'kalender': { render: renderKalender, perms: ['kalender', 'kalender_bearbeiten'], module: 'kalender' },
-  'bayairn': { render: renderBayAirn, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn': { render: renderBayPlatz, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/anmeldung': { render: renderBayAirn, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/startliste': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/startliste/05': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/startliste/23': { render: renderStartliste, perms: ['bayairn'], module: 'bayairn' },
+  'bayairn/flugzeuge': { render: renderFlugzeuge, perms: ['bayairn'], module: 'bayairn' },
   'cocktails': { render: renderCocktails, perms: ['cocktails', 'cocktails_bearbeiten'], module: 'cocktails' },
   'einkauf': { render: renderEinkauf, perms: ['cocktails_bearbeiten', 'einrichtung'] },
   'winterarbeit': { render: renderWinterarbeit, perms: ['winterarbeit', 'winterarbeit_verwalten'], module: 'winterarbeit' },

@@ -1,10 +1,10 @@
 // Service Worker: speichert die App-Dateien, damit sie offline startet.
 // Bei jeder Änderung an den Dateien VERSION erhöhen, damit Geräte das Update laden.
-const VERSION = 'v37';
+const VERSION = 'v38';
 const CACHE = 'vereinsorga-' + VERSION;
 const FILES = [
-  './', 'index.html', 'styles.css', 'db.js', 'import.js', 'firebase.js', 'auth.js', 'sync.js', 'calendar.js', 'bayairn.js', 'cocktails.js', 'einkauf.js', 'winterarbeit.js', 'app.js',
-  'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  './', 'index.html', 'styles.css', 'db.js', 'import.js', 'firebase.js', 'auth.js', 'sync.js', 'calendar.js', 'bayairn.js', 'flugplatz3d.js', 'flugplatz.js', 'cocktails.js', 'einkauf.js', 'winterarbeit.js', 'app.js',
+  'manifest.webmanifest', 'icon.svg', 'flugplatz.jpg', 'umgebung.jpg', 'icon-192.png', 'icon-512.png',
 ];
 
 // cache: 'reload' holt jede Datei frisch vom Server – nicht aus dem Browser-Zwischenspeicher
