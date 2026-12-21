@@ -619,10 +619,27 @@ body.kiosk-mode main { max-width: 1400px; padding-top: calc(12px + env(safe-area
 }
 .person-btn small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; margin-top: 4px; }
 .person-btn:active { transform: scale(.97); }
-/* Letzte Ausgaben: nur eine kleine, aufklappbare Zeile */
-.kiosk-recent { font-size: 14px; color: var(--muted); margin-top: 8px; }
-.kiosk-recent summary { cursor: pointer; padding: 6px 0; }
-.kiosk-recent .list li { font-size: 14px; padding: 6px 0; }
+/* Letzte Ausgaben: aufgeklappte Karte unter der Personenauswahl */
+.kiosk-recent summary { cursor: pointer; font-size: 17px; font-weight: 700; }
+.kiosk-recent .list { margin-top: 8px; }
+.kiosk-recent .grow strong { font-size: 17px; }
+.kiosk-recent .grow small { display: block; color: var(--muted); font-size: 15px; margin-top: 2px; }
+.recent-time {
+  min-width: 58px; padding: 6px 8px; border-radius: 10px; text-align: center; font-size: 15px; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.recent-time small { display: block; font-size: 12px; font-weight: 400; }
+@media (max-width: 520px) { /* Handy: Betrag und Rückgängig in eine zweite Zeile */
+  .kiosk-recent .list li { flex-wrap: wrap; }
+  .kiosk-recent .list .grow { flex-basis: 70%; }
+  .kiosk-recent .list .num { margin-left: auto; }
+}
+/* Bisherige Bestellungen der gewählten Person */
+.ordered { padding: 12px 14px; margin-bottom: 10px; }
+.ordered-head { display: flex; justify-content: space-between; align-items: baseline; }
+.ordered-head h2 { margin: 0 0 8px; }
+.ordered-lines { display: flex; flex-wrap: wrap; gap: 6px; }
+.ordered-lines > span { padding: 6px 12px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
 .person-btn.selected { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
 .person-btn.selected small { color: inherit; opacity: .85; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }

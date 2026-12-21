@@ -465,8 +465,17 @@ function bookingsOf(items) {
   return [...m.values()].sort((a, b) => a.at.localeCompare(b.at));
 }
 
+function bookingTimes(items) {
+  const bookings = bookingsOf(items);
+  return bookings.length ? `
+        <details class="times"><summary>Uhrzeiten der Ausgaben (${bookings.length})</summary>
+          <ul class="list">${bookings.map(x => `
+            <li><span class="muted time-col">${dateTime(x.at)}</span><span class="grow">${x.parts.join(', ')}</span>
+            <span class="num">${euro(x.sum)}</span></li>`).join('')}</ul>
+        </details>` : '';
+}
+
 function billCard(b, { cls = '', sub = '', actions = '' } = {}) {
-  const bookings = bookingsOf(b.items);
   return `
     <div class="card bill ${cls}" data-text="${esc(norm(b.name + ' ' + (b.group || '')))}">
       <div class="bill-head">
@@ -481,12 +490,7 @@ function billCard(b, { cls = '', sub = '', actions = '' } = {}) {
           <tr><td>${esc(l.name)}</td><td class="num">${l.qty}</td><td class="num">${euro(l.price)}</td><td class="num">${euro(l.qty * l.price)}</td></tr>`).join('')}
         </tbody>
       </table></div>
-      ${bookings.length ? `
-        <details class="times"><summary>Uhrzeiten der Ausgaben (${bookings.length})</summary>
-          <ul class="list">${bookings.map(x => `
-            <li><span class="muted time-col">${dateTime(x.at)}</span><span class="grow">${x.parts.join(', ')}</span>
-            <span class="num">${euro(x.sum)}</span></li>`).join('')}</ul>
-        </details>` : ''}
+      ${bookingTimes(b.items)}
     </div>`;
 }
 
@@ -888,7 +892,7 @@ async function renderAusgabe() {
           <div class="card cart" id="kCart"></div>
         </section>
       </div>
-      <details class="kiosk-recent" id="kRecent"></details>
+      <details class="card kiosk-recent" id="kRecent" open></details>
     </div>
   `;
 
@@ -955,11 +959,18 @@ async function renderAusgabe() {
     const mine = entries.filter(e => e.personId === p.id && (seesPaid ? !paidIds.has(e.id) : dayKey(e.createdAt) === today));
     const sum = mine.reduce((s, e) => s + e.qty * (e.price || 0), 0);
     const qty = mine.reduce((s, e) => s + e.qty, 0);
+    // Alles, was die Person bei diesem Event bestellt hat – ohne Hinweis, ob schon bezahlt
+    const [bill] = summarizeByPerson(entries.filter(e => e.personId === p.id), persons);
     $('kSelected').innerHTML = `
       <div class="selected-banner">
         <div class="grow"><strong>${esc(p.name)}</strong>${p.group ? ` <span class="muted">· ${esc(p.group)}</span>` : ''}
           <div class="muted">${seesPaid ? 'offen' : 'heute'}: ${qty} Getränke · ${euro(sum)}</div></div>
         <button class="btn" id="kChange">Person wechseln</button>
+      </div>
+      <div class="card ordered">
+        ${bill ? `<div class="ordered-head"><h2>Bereits bestellt</h2><strong>${euro(bill.sum)}</strong></div>
+        <div class="ordered-lines">${bill.lines.map(l => `<span><b>${l.qty}×</b> ${esc(l.name)} <span class="muted">${euro(l.qty * l.price)}</span></span>`).join('')}</div>
+        ${bookingTimes(bill.items)}` : '<p class="muted" style="margin:0">Noch nichts bestellt.</p>'}
       </div>`;
     $('kChange').onclick = () => selectPerson(null);
   }
@@ -1000,11 +1011,11 @@ async function renderAusgabe() {
       m.set(k, b);
     }
     const recent = [...m.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
-    const last = recent[0];
-    $('kRecent').innerHTML = `<summary>🕘 Letzte Ausgaben${last ? ` · zuletzt ${time(last.at)} ${esc(last.person)}` : ''}</summary>` + (recent.length ? `<ul class="list">${recent.map(b => `
+    const today = dayKey(new Date().toISOString());
+    $('kRecent').innerHTML = '<summary>🕘 Letzte Ausgaben</summary>' + (recent.length ? `<ul class="list">${recent.map(b => `
       <li>
-        <span class="muted">${time(b.at)}</span>
-        <span class="grow"><strong>${esc(b.person)}</strong> – ${b.items.map(e => `${e.qty}× ${esc(e.drinkName)}`).join(', ')}</span>
+        <span class="recent-time">${dayKey(b.at) === today ? '' : `<small>${new Date(b.at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}</small>`}${time(b.at)}</span>
+        <span class="grow"><strong>${esc(b.person)}</strong><small>${b.items.map(e => `${e.qty}× ${esc(e.drinkName)}`).join(', ')}</small></span>
         <span class="num">${euro(b.sum)}</span>
         <button class="btn small danger" data-undo="${b.id}">Rückgängig</button>
       </li>`).join('')}</ul>` : '<p class="muted" style="margin:0">Noch keine Ausgaben.</p>');
