@@ -266,8 +266,8 @@ async function openBayParticipant(p) {
           <span class="muted">„Teilnehmer“ besuchen Stationen und fliegen. Alle anderen kannst du auch für Dienste einteilen.</span></div>
       </div>
       <div id="bSkills"><h3 class="sub-title">Fähigkeiten</h3>
-        <p class="muted" style="margin:0">Danach sortiert der Dienstplan, wer für eine Aufgabe passt.</p>
-        <div class="chips">${allSkills(program).map(s => `<button type="button" class="chip ${p?.skills?.includes(s.id) ? 'active' : ''}" data-skill="${esc(s.id)}" aria-pressed="${!!p?.skills?.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
+        <p class="muted" style="margin:0 0 8px">Ohne Auswahl für alles einteilbar. Mit Auswahl nur noch dafür.</p>
+        <div class="chips">${ONLY_SKILLS.map(s => `<button type="button" class="chip ${p?.skills?.includes(s.id) ? 'active' : ''}" data-skill="${esc(s.id)}" aria-pressed="${!!p?.skills?.includes(s.id)}">${esc(s.name)}</button>`).join('')}</div></div>
       <div id="bWishes"><h3 class="sub-title">Programmwünsche</h3>
       ${wishFields(wish, program)}</div>
       <div class="row" style="align-items:center">

@@ -1,6 +1,6 @@
 // BayAirn-Dienstplan: Bedarf mit Tag und Uhrzeit anlegen und freie Funktionäre per Ziehen oder Antippen für einen Zeitraum zuweisen.
 // Ein Bedarf ist ein bayDuty (siehe flugplatz.js) mit skill (Fähigkeit) und need (wie viele Personen gleichzeitig).
-// Was jemand kann, steht beim Funktionär: bayParticipant.skills = [Fähigkeit, …]
+// Funktionäre können alles, außer bei ihnen steht eine Fähigkeit aus ONLY_SKILLS: bayParticipant.skills = [Fähigkeit, …]. Dann geht nur diese.
 // Recht: „bayairn“.
 
 // Jede Fähigkeit gehört zu einem Platz auf der Karte; beim F-Schlepp bestimmt die Richtung, zu welchem der beiden
@@ -17,17 +17,23 @@ const BAY_SKILLS = [
   { id: 'aufbau', name: 'Aufbau & Halle', area: 'halle-unten' },
   { id: 'putzen', name: 'Putzen', area: 'wc' },
   { id: 'technik', name: 'Technik & Leinwand', area: 'leinwand' },
+  { id: 'referent', name: 'Referent', area: '' },
 ];
+const ONLY_SKILLS = BAY_SKILLS.filter(s => ['schlepppilot', 'referent'].includes(s.id));
 console.assert(FP_AREAS.every(a => !a.list || FP_LISTS[a.list].place || BAY_SKILLS.some(s => dutyAreas(a.id).includes(s.area))), 'Dienst ohne Fähigkeit');
 const dp = { sel: null }; // gewählte Lücke {id: Bedarf, from, to} in Minuten
 
 // Selbst geschriebener Bedarf hat die Fähigkeit „eigen:<Name>“ und keinen Platz auf der Karte
 const OWN = 'eigen:';
 const skillOf = id => BAY_SKILLS.find(s => s.id === id) || (id?.startsWith(OWN) ? { id, name: id.slice(OWN.length), area: '' } : null);
-const allSkills = ctx => [...BAY_SKILLS, ...[...new Set([...ctx.duties.map(d => d.skill), ...ctx.people.flatMap(p => p.skills || [])])].filter(id => id?.startsWith(OWN)).sort().map(skillOf)];
+const allSkills = ctx => [...BAY_SKILLS, ...[...new Set(ctx.duties.map(d => d.skill))].filter(id => id?.startsWith(OWN)).sort().map(skillOf)];
 // Einträge aus der Zeit vor den Fähigkeiten: jede, die zum Platz passt
 const skillsFor = d => d.skill ? [skillOf(d.skill)].filter(Boolean) : BAY_SKILLS.filter(s => dutyAreas(d.area).includes(s.area));
-const skillNames = p => (p.skills || []).map(id => skillOf(id)?.name).filter(Boolean).join(', ');
+// Frühere Fähigkeiten (Küche, Bar, …) zählen nicht mehr
+const onlyFor = p => ONLY_SKILLS.filter(s => p.skills?.includes(s.id));
+const skillNames = p => onlyFor(p).map(s => s.name).join(', ');
+const canDo = (p, d) => !onlyFor(p).length || skillsFor(d).some(s => onlyFor(p).includes(s));
+console.assert(canDo({}, { skill: 'bar' }) && canDo({ skills: ['kueche'] }, { skill: 'bar' }) && !canDo({ skills: ['referent'] }, { skill: 'bar' }) && canDo({ skills: ['referent'] }, { skill: 'referent' }), 'Fähigkeit falsch');
 const dutyNeed = d => d.need || Math.max(1, d.people?.length || 0);
 
 // Rechnen in Minuten: {date, from, to} → [Beginn, Ende]
@@ -111,18 +117,18 @@ async function renderDienstplan() {
   else if (duties.length && !sel) pool = '<p class="muted">✓ Alles ist besetzt. Zum Ändern einen Balken antippen.</p>';
   else if (sel) {
     const parts = new Map(staff.map(p => [p, freeIn(p, sel)])), whole = p => parts.get(p).length === 1 && parts.get(p)[0][1] - parts.get(p)[0][0] === sel.to - sel.from;
-    const able = p => skillsFor(cur).some(s => p.skills?.includes(s.id)), rank = who => [...who].sort((a, b) => able(b) - able(a));
+    const special = skillsFor(cur).some(s => ONLY_SKILLS.includes(s)), fit = staff.filter(p => canDo(p, cur)), able = p => onlyFor(p).length > 0 && canDo(p, cur), rank = who => [...who].sort((a, b) => able(b) - able(a));
     const untimed = p => pgItems(ctx, p, cur.date).filter(s => !s.from).length;
     const clash = p => dutyClash(ctx, p, { date: dayOfMin(sel.from), from: clock(sel.from), to: clock(sel.to) }) || '';
-    const chip = p => `<button class="pg-chip" data-p="${p.id}">${able(p) ? '⭐ ' : ''}${esc(p.name)}<small>${esc(whole(p) ? skillNames(p) || p.func : parts.get(p).length ? `nur ${parts.get(p).map(r => r.map(clock).join('–')).join(', ')}` : clash(p))}${untimed(p) ? `<br>⚠️ Programm ohne Uhrzeit: ${untimed(p)}×` : ''}</small></button>`;
+    const chip = p => `<button class="pg-chip" data-p="${p.id}">${able(p) ? '⭐ ' : ''}${esc(p.name)}<small>${esc(!canDo(p, cur) ? `nur ${skillNames(p)}` : whole(p) ? skillNames(p) || p.func : parts.get(p).length ? `nur ${parts.get(p).map(r => r.map(clock).join('–')).join(', ')}` : clash(p))}${untimed(p) ? `<br>⚠️ Programm ohne Uhrzeit: ${untimed(p)}×` : ''}</small></button>`;
     const group = (title, who, empty) => who.length || empty ? `<h3 class="sub-title">${title} (${who.length})</h3><div class="dp-people">${who.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>` : '';
-    const free = staff.filter(whole), none = staff.filter(p => !parts.get(p).length);
+    const free = fit.filter(whole), none = fit.filter(p => !parts.get(p).length);
     pool = `<p class="muted">Für <b>${esc(cur.task)}</b>, ${shortDay(cur.date)} ${clock(sel.from)}–${clock(sel.to)}. Auf einen Tag ziehen, dann den Balken an den Rändern auf die Uhrzeit ziehen. Antippen: Uhrzeit eintippen.</p>
-      ${group(`Kann ${esc(skillsFor(cur).map(s => s.name).join(' / '))}`, free.filter(able), 'Niemand mit dieser Fähigkeit ist die ganze Zeit frei.')}
-      ${group('Andere Freie', free.filter(p => !able(p)), '')}
-      ${group('Teilweise frei', rank(staff.filter(p => parts.get(p).length && !whole(p))), '')}
+      ${special ? group(`Kann ${esc(skillsFor(cur).map(s => s.name).join(' / '))}`, free.filter(able), 'Niemand mit dieser Fähigkeit ist die ganze Zeit frei.') : ''}
+      ${group(special ? 'Andere Freie' : 'Die ganze Zeit frei', free.filter(p => !able(p)), special ? '' : 'Niemand')}
+      ${group('Teilweise frei', rank(fit.filter(p => parts.get(p).length && !whole(p))), '')}
       ${group('Nicht frei', none, '')}
-      ${staff.some(p => p.skills?.length) ? '' : '<p class="muted">Tipp: Trag bei den <a href="#/bayairn/anmeldung/funktionaere">Funktionären</a> ein, was sie können. Dann stehen die Passenden oben.</p>'}`;
+      ${group('Nur für anderes eingetragen', staff.filter(p => !canDo(p, cur)), '')}`;
   }
 
   view.innerHTML = `
@@ -163,9 +169,9 @@ async function renderDienstplan() {
     board.querySelectorAll('.dp-time').forEach(z => {
       const d = find(z.dataset.d);
       if (old?.id === d.id) return;
-      const busy = busyBar(z, p, d, old), ok = gaps(d).some(g => freeIn(p, g, old).length);
+      const busy = busyBar(z, p, d, old), able = canDo(p, d), ok = able && gaps(d).some(g => freeIn(p, g, old).length);
       z.classList.add(ok ? 'drag-ok' : 'drag-no');
-      z.dataset.why = !gaps(d).length ? `${d.task} am ${shortDay(d.date)} ist schon voll besetzt` : busy.length ? `${p.name} ist da schon eingeteilt (${busy.map(x => `${x.text}, ${clock(x.from)}–${clock(x.to)}`).join('; ')})` : '';
+      z.dataset.why = !able ? `${p.name} kann nur ${skillNames(p)}` : !gaps(d).length ? `${d.task} am ${shortDay(d.date)} ist schon voll besetzt` : busy.length ? `${p.name} ist da schon eingeteilt (${busy.map(x => `${x.text}, ${clock(x.from)}–${clock(x.to)}`).join('; ')})` : '';
     });
   };
   // Balken am Rand ziehen: Uhrzeit in Viertelstunden, höchstens bis zum nächsten Balken oder bis die Person woanders eingeteilt ist
@@ -209,6 +215,7 @@ async function renderDienstplan() {
     const c = ev.target.closest('.pg-chip'), edit = ev.target.closest('[data-edit]'), gap = ev.target.closest('[data-gap]'), del = ev.target.closest('[data-del]');
     if (del) return removeNeeds(del.dataset.del.split(' ').map(find), ctx.people, renderDienstplan);
     if (c?.dataset.shift) { const s = ctx.shifts[c.dataset.shift], [from, to] = mins(s); return plan(c.dataset.p, find(s.id), { from, to }, s); }
+    if (c && cur && !canDo(personOf(ctx, c.dataset.p), cur)) return toast(`${personOf(ctx, c.dataset.p).name} kann nur ${skillNames(personOf(ctx, c.dataset.p))}`);
     if (c && cur) return freeIn(personOf(ctx, c.dataset.p), sel).length ? plan(c.dataset.p, cur, sel) : toast('In dieser Zeit schon eingeteilt. Zum Zuweisen auf einen grünen Tag ziehen.');
     if (edit) return openNeed(find(edit.dataset.edit), {}, renderDienstplan);
     if (gap) { dp.sel = { id: gap.dataset.gap, from: Number(gap.dataset.from), to: Number(gap.dataset.to) }; renderDienstplan(); }
@@ -329,6 +336,8 @@ async function openNeed(d, preset, done) {
     rec.shifts = crew.map(({ shift: x }) => x.from === d.from && x.to === d.to ? { ...x, from: rec.from, to: rec.to } : x);
     if (d) recs[0].shifts = rec.shifts;
     const placed = d ? shiftsOf(recs[0]) : [];
+    const unable = s.id !== d?.skill && placed.find(x => !canDo(personOf(ctx, x.shift.id), rec));
+    if (unable) return err(`${nameOf(unable)} ist eingeteilt, kann aber nur ${skillNames(personOf(ctx, unable.shift.id))}.`);
     for (const x of placed) {
       const [a, b] = mins(x), [from, to] = mins(recs[0]), c = dutyClash(ctx, { id: x.shift.id }, x, y => y.id === d.id);
       if (a < from || b > to) return err(`${nameOf(x)} ist ${x.from}–${x.to} eingeteilt und passt nicht in die neue Zeit.`);
