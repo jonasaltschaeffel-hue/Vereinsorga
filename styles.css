@@ -332,6 +332,7 @@ main:has(.cal-grid) { max-width: 1200px; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: inline-block; padding: 8px 14px; border-radius: 9px; cursor: pointer; color: var(--text); font-size: 15px; }
 .seg input:checked + span { background: var(--primary); color: var(--primary-text); }
+.seg input:disabled + span { opacity: .4; cursor: not-allowed; }
 .seg input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
 .widget-opts > .row { margin-top: 12px; }
 i.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
@@ -378,9 +379,25 @@ fieldset.scope legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
 /* ---------- BayAirn ---------- */
 .bay-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .bay-summary .card { margin-bottom: 14px; }
-.bay-item { cursor: pointer; }
-.bay-item .grow strong { display: block; overflow-wrap: anywhere; }
-.bay-item .grow .muted { display: block; font-size: 14px; }
+.bay-table th { white-space: nowrap; }
+.bay-table tbody tr[data-id] { cursor: pointer; }
+.bay-table tbody tr.in td { background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.bay-table input { width: 22px; height: 22px; margin: 0; display: block; cursor: pointer; }
+.bay-table .link { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.bay-table td .muted { display: block; font-size: 13px; }
+.bay-table .short { display: none; }
+@media (max-width: 640px) {
+  .bay-table { font-size: 13.5px; }
+  .bay-table th, .bay-table td { padding: 8px 4px; }
+  .bay-table .long { display: none; }
+  .bay-table .short { display: inline; }
+  .bay-table .band { min-width: 30px; padding: 2px 6px; }
+}
+.bay-legend { font-size: 13px; margin: 12px 0 4px; line-height: 2; }
+.band { display: inline-block; min-width: 34px; padding: 2px 8px; border-radius: 99px; text-align: center; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.band.red { background: #c62828; color: #fff; }
+.band.yellow { background: #ffd54a; color: #2b2100; }
+.band.green { background: #1e7a3c; color: #fff; }
 .saldo { font-size: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .saldo.open { color: var(--danger); }
 .saldo.credit { color: var(--ok); }

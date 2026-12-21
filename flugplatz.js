@@ -1,11 +1,25 @@
-// BayAirn-Startseite: 3D-Flugplatz mit anklickbaren Bereichen, Zuständigkeiten und Startliste.
-// bayDuty {area, task, who, note}
-// bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp', start, land, note}   start/land als „HH:MM“
-// bayPlane {name, reg, flies, pilots: [Namen]}
+// BayAirn-Startseite: 3D-Flugplatz mit anklickbaren Bereichen, Diensten, Stellplätzen und Startliste.
+// bayDuty {area, task, who, note}   Eintrag in der Liste eines Bereichs (siehe FP_LISTS)
+// bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
+// bayPlane {name, reg, motor, flies, pilots: [Namen]}
 // Recht: „bayairn“.
 
 const fpArea = id => FP_AREAS.find(a => a.id === id);
-const FP_METHODS = { winde: 'Winde', fschlepp: 'F-Schlepp' };
+const FP_METHODS = { winde: 'Winde', fschlepp: 'F-Schlepp', eigenstart: 'Eigenstart' };
+// Was es an einem Bereich einzutragen gibt: Überschrift, erstes Feld, Beispiele
+const FP_LISTS = {
+  winde: { title: 'Windendienst', ex: 'z. B. Windenfahrer, Seilrückholer' },
+  schlepp: { title: 'Schleppdienst', ex: 'z. B. Schlepppilot, Tanken' },
+  anhaenger: { title: 'Abgestellte Anhänger', what: 'Anhänger', ex: 'z. B. ASK 21, D-1234', who: 'Ansprechpartner', note: 'z. B. Schlüssel im Auto' },
+  camping: { title: 'Stellplätze', what: 'Zelt / Wohnwagen', ex: 'z. B. Wohnwagen, 2 Zelte', note: 'z. B. Donnerstag bis Sonntag' },
+  halle: { title: 'Hallendienst', ex: 'z. B. Tische stellen, Aufräumen' },
+  kueche: { title: 'Küchendienst', ex: 'z. B. Frühstück, Abspülen' },
+  wc: { title: 'Putzdienst', ex: 'z. B. Putzen, Papier auffüllen' },
+  bar: { title: 'Bardienst', ex: 'z. B. Ausschank, Kühlschrank auffüllen' },
+  leinwand: { title: 'Programm', what: 'Was?', ex: 'z. B. Briefing, Filmabend', who: 'Wer kümmert sich?', note: 'z. B. Samstag 20 Uhr' },
+};
+const FP_LIST_AREAS = FP_AREAS.filter(a => a.list);
+console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];
 const planeName = p => [p.name, p.reg].filter(Boolean).join(' ');
 const nowTime = () => time(new Date().toISOString());
@@ -18,7 +32,7 @@ async function renderBayPlatz() {
   view.innerHTML = `
     <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
-        <i></i>${esc(a.name)}${count(a.id) ? `<b title="Zuständigkeiten">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
+        <i></i>${esc(a.name)}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
       <div class="fp-top">
         <button class="btn small" id="fpBack" hidden>← Ganzer Platz</button>
       </div>
@@ -37,16 +51,16 @@ async function renderBayPlatz() {
       <a class="btn primary" href="#/bayairn/flugzeuge">✈️ Flugzeuge (Obere Halle)</a>
     </div>
     <div class="card">
-      <h2>Zuständigkeiten</h2>
-      <ul class="list">${FP_AREAS.filter(a => !a.inside).map(a => `<li><button class="fp-row" data-area="${a.id}" style="--c:${a.color}"><i></i>
-        <span class="grow"><strong>${esc(a.name)}</strong><span class="muted">${duties.filter(d => d.area === a.id)
+      <h2>Dienste &amp; Plätze</h2>
+      <ul class="list">${FP_LIST_AREAS.map(a => `<li><button class="fp-row" data-area="${a.id}" style="--c:${a.color}"><i></i>
+        <span class="grow"><strong>${esc(a.name)} · ${FP_LISTS[a.list].title}</strong><span class="muted">${duties.filter(d => d.area === a.id)
           .map(d => `${esc(d.task)}: ${esc(d.who || 'offen')}`).join(' · ') || 'noch nichts eingetragen'}</span></span><span class="muted">›</span></button></li>`).join('')}</ul>
     </div>`;
 
   const $ = id => document.getElementById(id);
   const showInside = () => { $('fpBack').hidden = !Platz3D.isInside(); };
   const enter = v => { Platz3D.setInside(v); showInside(); };
-  const open = a => a.inside ? enter(true) : openFpArea(a.id);
+  const open = a => { if (a.inside) enter(true); else if (a.link) location.hash = a.link; else openFpArea(a.id); };
   view.querySelectorAll('.fp-label').forEach(b => b.addEventListener('click', () => open(fpArea(b.dataset.area))));
   view.querySelectorAll('.fp-row').forEach(b => b.addEventListener('click', () => openFpArea(b.dataset.area)));
   $('fpBack').addEventListener('click', () => enter(false));
@@ -57,13 +71,13 @@ async function renderBayPlatz() {
   const wait = $('fpWait');
   Platz3D.mount($('fpMap'), open).then(() => wait.remove()).catch(e => {
     console.warn('3D-Modell:', e);
-    wait.textContent = 'Das 3D-Modell läuft auf diesem Gerät nicht. Alle Bereiche findest du in der Liste darunter.';
+    wait.textContent = 'Das 3D-Modell läuft auf diesem Gerät nicht. Alles Wichtige findest du darunter.';
   });
 }
 
-// ---------- Zuständigkeiten eines Bereichs ----------
+// ---------- Liste eines Bereichs (Dienste, Stellplätze, Programm) ----------
 async function openFpArea(id, edit) {
-  const a = fpArea(id);
+  const a = fpArea(id), l = { what: 'Aufgabe', who: 'Wer?', note: 'z. B. täglich 8 Uhr', ...FP_LISTS[fpArea(id).list] };
   const [all, people] = await Promise.all([DB.all('bayDuty'), DB.all('bayParticipant')]);
   const duties = all.filter(d => d.area === id).sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   people.sort(byName);
@@ -72,19 +86,18 @@ async function openFpArea(id, edit) {
       <div class="grow"><h2>${esc(a.name)}</h2>${a.desc ? `<span class="muted">${esc(a.desc)}</span>` : ''}</div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button>
     </div>
-    ${a.link ? `<a class="btn primary wide" style="margin:0 0 4px" href="${a.link[0]}">${a.link[1]}</a>` : ''}
-    <h3 class="sub-title">Zuständigkeiten</h3>
+    <h3 class="sub-title">${l.title}</h3>
     <ul class="list">${duties.map(d => `<li><button class="fp-row" data-id="${d.id}">
       <span class="grow"><strong>${esc(d.task)}</strong><span class="muted">${esc(d.who || 'noch offen')}${d.note ? ` · ${esc(d.note)}` : ''}</span></span><span class="muted">✎</span></button></li>`).join('')
       || '<li><span class="muted">Noch nichts eingetragen.</span></li>'}</ul>
     <h3 class="sub-title">${edit ? 'Eintrag bearbeiten' : 'Neuer Eintrag'}</h3>
     <form id="fpForm" class="ev-form">
       <div class="row">
-        <div><label for="fpTask">Aufgabe</label><input id="fpTask" required maxlength="80" autocomplete="off" value="${esc(edit?.task || '')}" placeholder="z. B. Verantwortlich, Putzen"></div>
-        <div><label for="fpWho">Wer?</label><input id="fpWho" list="fpPeople" maxlength="120" autocomplete="off" value="${esc(edit?.who || '')}" placeholder="Name(n)">${participantOptions(people)}</div>
+        <div><label for="fpTask">${l.what}</label><input id="fpTask" required maxlength="80" autocomplete="off" value="${esc(edit?.task || '')}" placeholder="${l.ex}"></div>
+        <div><label for="fpWho">${l.who}</label><input id="fpWho" list="fpPeople" maxlength="120" autocomplete="off" value="${esc(edit?.who || '')}" placeholder="Name(n)">${participantOptions(people)}</div>
       </div>
       <label for="fpNote">Zeit / Notiz (optional)</label>
-      <input id="fpNote" maxlength="200" autocomplete="off" value="${esc(edit?.note || '')}" placeholder="z. B. täglich 8 Uhr">
+      <input id="fpNote" maxlength="200" autocomplete="off" value="${esc(edit?.note || '')}" placeholder="${l.note}">
       <div class="modal-actions">
         ${edit ? '<button class="btn danger" type="button" id="fpDelete">Löschen</button>' : ''}
         <span class="grow"></span>
@@ -122,7 +135,7 @@ async function renderFlugzeuge() {
         <button class="btn primary" id="plNew">＋ Flugzeug</button></div>
       <ul class="list">${planes.map(p => `<li>
         <button class="fp-row grow" data-id="${p.id}"><span class="grow"><strong>${esc(planeName(p))}</strong>
-          <span class="muted">${p.pilots.length ? `Piloten: ${p.pilots.map(esc).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
+          <span class="muted">${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${p.pilots.map(esc).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
         <button class="btn small ${p.flies ? 'primary' : ''}" data-flies="${p.id}" aria-pressed="${!!p.flies}">${p.flies ? '✓ Fliegt' : 'Fliegt nicht'}</button>
       </li>`).join('') || '<li><span class="muted">Noch keine Flugzeuge. Leg das erste mit „＋ Flugzeug“ an.</span></li>'}</ul>
     </div>`;
@@ -150,6 +163,7 @@ async function openPlane(p) {
         <div><label for="plReg">Kennzeichen (optional)</label><input id="plReg" maxlength="20" autocomplete="off" value="${esc(p?.reg || '')}" placeholder="z. B. D-1234"></div>
       </div>
       <label class="check"><input type="checkbox" id="plFlies" ${!p || p.flies ? 'checked' : ''}> Fliegt mit</label>
+      <label class="check"><input type="checkbox" id="plMotor" ${p?.motor ? 'checked' : ''}> Motormaschine (Eigenstart)</label>
       <label for="plPilot">Zugewiesene Piloten</label>
       <div class="row"><input id="plPilot" list="fpPeople" maxlength="80" autocomplete="off" placeholder="Name eingeben oder auswählen">
         <button class="btn shrink" type="button" id="plAdd">Hinzufügen</button></div>${participantOptions(people)}
@@ -177,7 +191,7 @@ async function openPlane(p) {
   $('plForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     add(); // noch nicht hinzugefügten Namen mitnehmen
-    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), flies: $('plFlies').checked, pilots };
+    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, flies: $('plFlies').checked, pilots };
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = false; };
     if (!rec.name) return err('Bitte das Muster eintragen.');
     // Startliste und Zuweisung finden das Flugzeug über den Namen
@@ -288,8 +302,17 @@ async function openFlight(f) {
     const own = planeOf(val('slPlane'))?.pilots || [];
     $('slPilots').innerHTML = (own.length ? own : people.map(p => p.name)).map(n => `<option value="${esc(n)}">`).join('');
   };
-  $('slPlane').addEventListener('input', suggest);
+  // Eigenstart gibt es nur für Motormaschinen; frei eingetippte Flugzeuge kennt die App nicht, dort bleibt alles wählbar
+  const radio = m => modal.querySelector(`[name=method][value=${m}]`);
+  const allowMethods = () => { const p = planeOf(val('slPlane')); radio('eigenstart').disabled = !!p && !p.motor; return p; };
+  $('slPlane').addEventListener('input', () => {
+    suggest();
+    const p = allowMethods();
+    if (p?.motor) radio('eigenstart').checked = true;
+    else if (p && radio('eigenstart').checked) radio('winde').checked = true;
+  });
   suggest();
+  allowMethods();
   if (!f) $('slPlane').focus();
   $('slForm').addEventListener('submit', async ev => {
     ev.preventDefault();

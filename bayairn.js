@@ -1,5 +1,5 @@
 // BayAirn: Teilnehmerliste (Anmeldung) mit Konto pro Person.
-// bayParticipant {name, group, age, func, tshirt, size, note}
+// bayParticipant {name, group (= Verein), age, func, tshirt, size, note, checkedIn}   checkedIn = vor Ort angemeldet
 // bayBooking {participantId, kind: 'kosten' | 'zahlung', amount, text, date}
 // Getränke: Personen in der Getränkevergabe mit participantId gehören zu einem Teilnehmer.
 // Ihre Ausgaben erscheinen auf dessen Konto; bezahlt wird über das Konto.
@@ -18,6 +18,14 @@ const fullName = (first, last) => `${first.trim()} ${last.trim()}`.trim();
 const BAY_SIZES = ['116', '128', '140', '152', '164', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const BAY_QUICK = { kosten: ['Teilnehmerbeitrag', 'T-Shirt', 'Ausflug', 'Sonstiges'], zahlung: ['Überweisung', 'Bar bezahlt', 'Anzahlung'] };
 const bayState = { query: '', func: '' };
+// Armbandfarbe nach Alter (Jugendschutz)
+const BAY_BANDS = [
+  { until: 15, name: 'Rot', label: 'unter 16', css: 'red' },
+  { until: 17, name: 'Gelb', label: '16–17', css: 'yellow' },
+  { until: Infinity, name: 'Grün', label: 'ab 18', css: 'green' },
+];
+const bayBand = age => age === '' || age == null ? null : BAY_BANDS.find(b => Number(age) <= b.until);
+console.assert([15, 16, 17, 18, ''].map(a => bayBand(a)?.css).join() === 'red,yellow,yellow,green,', 'Armbandfarbe falsch');
 
 async function loadBay() {
   const [participants, bookings, persons, entries, payments, events] = await Promise.all([
@@ -116,7 +124,7 @@ async function renderBayAirn() {
 
   view.innerHTML = `
     <div class="kpis">
-      <div class="kpi"><span>Teilnehmer gesamt</span><strong>${participants.length}</strong></div>
+      <div class="kpi"><span>Angemeldet</span><strong id="bayIn"></strong></div>
       <div class="kpi"><span>T-Shirts</span><strong>${shirts.length}</strong></div>
       <div class="kpi"><span>Offene Beträge</span><strong>${euro(openSum)}</strong></div>
     </div>
@@ -132,7 +140,20 @@ async function renderBayAirn() {
         <button class="btn danger" id="bayReset">Liste zurücksetzen</button>
       </div>
       <p class="muted" style="margin:10px 0 0;font-size:14px">Excel-Spalten: <b>Vorname</b> und <b>Nachname</b> (oder <b>Name</b> mit beidem), optional
-        <b>Gruppe</b>, <b>Alter</b>, <b>Funktion</b>, <b>T-Shirt</b> (ja/nein) und <b>Größe</b>.</p>
+        <b>Verein</b>, <b>Alter</b>, <b>Funktion</b>, <b>T-Shirt</b> (ja/nein) und <b>Größe</b>.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Teilnehmer (${participants.length})</h2></div>
+      <input type="search" id="baySearch" placeholder="🔍 Name oder Verein suchen …" autocomplete="off" value="${esc(bayState.query)}">
+      <div class="chips" id="bayFuncs">
+        <button class="chip ${!bayState.func ? 'active' : ''}" data-f="">Alle</button>
+        ${funcs.filter(funcCount).map(f => `<button class="chip ${bayState.func === f ? 'active' : ''}" data-f="${esc(f)}">${esc(f)}</button>`).join('')}
+      </div>
+      <p class="bay-legend muted">Armband: ${BAY_BANDS.map(b => `<span class="band ${b.css}">${b.label}</span> ${b.name}`).join(' · ')}</p>
+      <div class="table-wrap"><table class="bay-table">
+        <thead><tr><th aria-label="Angemeldet"><span class="long">Angemeldet</span><span class="short">✓</span></th><th>Name</th><th>Verein</th><th>Alter</th><th>T-Shirt</th><th class="num">Konto</th></tr></thead>
+        <tbody id="bayList"></tbody>
+      </table></div>
     </div>
     ${participants.length ? `
     <div class="bay-summary">
@@ -143,34 +164,37 @@ async function renderBayAirn() {
         ${shirts.length ? `<ul class="list">${sizeCounts.map(([s, n]) => `<li><span class="grow">${s}</span><span class="num">${n}</span></li>`).join('')}
           ${noSize ? `<li><span class="grow muted">Größe fehlt</span><span class="num">${noSize}</span></li>` : ''}</ul>`
           : '<p class="muted" style="margin:0">Noch keine T-Shirts gewünscht.</p>'}</div>
-    </div>` : ''}
-    <div class="card">
-      <div class="card-head"><h2>Teilnehmer (${participants.length})</h2></div>
-      <input type="search" id="baySearch" placeholder="🔍 Name oder Gruppe suchen …" autocomplete="off" value="${esc(bayState.query)}">
-      <div class="chips" id="bayFuncs">
-        <button class="chip ${!bayState.func ? 'active' : ''}" data-f="">Alle</button>
-        ${funcs.filter(funcCount).map(f => `<button class="chip ${bayState.func === f ? 'active' : ''}" data-f="${esc(f)}">${esc(f)}</button>`).join('')}
-      </div>
-      <ul class="list bay-list" id="bayList"></ul>
-    </div>`;
+    </div>` : ''}`;
 
   const drawList = () => {
     const q = norm(bayState.query);
     const list = participants.filter(p => (!bayState.func || p.func === bayState.func) && (!q || norm(p.name + ' ' + (p.group || '')).includes(q)));
     document.getElementById('bayList').innerHTML = list.length ? list.map(p => {
-      const a = accounts.get(p.id);
-      const info = [p.group, p.age ? `${p.age} J.` : '', p.func, p.tshirt ? `👕 ${p.size || '?'}` : ''].filter(Boolean).map(esc).join(' · ');
-      return `<li class="bay-item" data-id="${p.id}">
-        <span class="avatar">${esc(p.name.trim().charAt(0).toUpperCase() || '?')}</span>
-        <span class="grow"><strong>${esc(p.name)}</strong><span class="muted">${info || '—'}</span></span>
-        <span class="saldo ${saldoClass(a.saldo)}">${saldoText(a.saldo)}</span>
-        <span class="muted">›</span>
-      </li>`;
-    }).join('') : `<li><span class="muted">${participants.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer. Leg sie mit „＋ Teilnehmer“ an oder importiere eine Excel-Liste.'}</span></li>`;
-    document.querySelectorAll('.bay-item').forEach(li => li.addEventListener('click', () =>
-      openBayParticipant(participants.find(p => p.id === li.dataset.id))));
+      const a = accounts.get(p.id), band = bayBand(p.age);
+      return `<tr class="${p.checkedIn ? 'in' : ''}" data-id="${p.id}">
+        <td><input type="checkbox" ${p.checkedIn ? 'checked' : ''} aria-label="${esc(p.name)} angemeldet"></td>
+        <td><button class="link">${esc(p.name)}</button>${p.func && p.func !== 'Teilnehmer' ? `<span class="muted">${esc(p.func)}</span>` : ''}</td>
+        <td>${esc(p.group || '–')}</td>
+        <td>${band ? `<span class="band ${band.css}" title="Armband ${band.name}">${esc(p.age)}</span>` : '<span class="muted" title="Alter fehlt">?</span>'}</td>
+        <td>${p.tshirt ? esc(p.size || 'ja, Größe?') : '–'}</td>
+        <td class="num"><span class="saldo ${saldoClass(a.saldo)}">${saldoText(a.saldo)}</span></td>
+      </tr>`;
+    }).join('') : `<tr><td colspan="6" class="muted">${participants.length ? 'Niemand gefunden.' : 'Noch keine Teilnehmer. Leg sie mit „＋ Teilnehmer“ an oder importiere eine Excel-Liste.'}</td></tr>`;
   };
+  const showIn = () => { document.getElementById('bayIn').textContent = `${participants.filter(p => p.checkedIn).length} von ${participants.length}`; };
   drawList();
+  showIn();
+  const rowOf = ev => { const tr = ev.target.closest('tr[data-id]'); return [tr, participants.find(p => p.id === tr?.dataset.id)]; };
+  document.getElementById('bayList').addEventListener('click', ev => {
+    const [, p] = rowOf(ev);
+    if (p && !ev.target.closest('td:first-child')) openBayParticipant(p);
+  });
+  document.getElementById('bayList').addEventListener('change', async ev => {
+    const [tr, p] = rowOf(ev);
+    Object.assign(p, await DB.save('bayParticipant', { ...p, checkedIn: ev.target.checked }));
+    tr.classList.toggle('in', p.checkedIn);
+    showIn();
+  });
 
   document.getElementById('baySearch').addEventListener('input', ev => { bayState.query = ev.target.value; drawList(); });
   document.getElementById('bayFuncs').addEventListener('click', ev => {
@@ -221,7 +245,7 @@ async function openBayParticipant(p) {
         <div><label for="bLast">Nachname</label><input id="bLast" required maxlength="40" value="${esc(nm.last)}" autocomplete="off"></div>
       </div>
       <div class="row">
-        <div><label for="bGroup">Gruppe (optional)</label><input id="bGroup" list="bGroups" maxlength="60" value="${esc(d.group || '')}" placeholder="z. B. Rosenheim">
+        <div><label for="bGroup">Verein (optional)</label><input id="bGroup" list="bGroups" maxlength="60" value="${esc(d.group || '')}" placeholder="z. B. Rosenheim">
           <datalist id="bGroups">${groups.map(g => `<option value="${esc(g)}">`).join('')}</datalist></div>
         <div class="shrink" style="width:110px"><label for="bAge">Alter</label><input id="bAge" type="number" min="0" max="120" inputmode="numeric" value="${esc(d.age ?? '')}"></div>
       </div>
@@ -528,8 +552,8 @@ function openBayToDrinks(ctx) {
 }
 
 function bayExport(ctx, accounts) {
-  downloadCsv('bayairn_teilnehmer.csv', ['Vorname', 'Nachname', 'Gruppe', 'Alter', 'Funktion', 'T-Shirt', 'Größe', 'Saldo € (offen +)', 'Notiz'],
-    ctx.participants.map(p => [splitName(p).first, splitName(p).last, p.group || '', p.age === '' || p.age == null ? '' : Number(p.age), p.func || '',
+  downloadCsv('bayairn_teilnehmer.csv', ['Vorname', 'Nachname', 'Verein', 'Alter', 'Armband', 'Angemeldet', 'Funktion', 'T-Shirt', 'Größe', 'Saldo € (offen +)', 'Notiz'],
+    ctx.participants.map(p => [splitName(p).first, splitName(p).last, p.group || '', p.age === '' || p.age == null ? '' : Number(p.age), bayBand(p.age)?.name || '', p.checkedIn ? 'ja' : 'nein', p.func || '',
       p.tshirt ? 'ja' : 'nein', p.size || '', accounts.get(p.id).saldo, p.note || '']));
 }
 

@@ -2,39 +2,40 @@
 // Alle Punkte sind Pixel im Luftbild flugplatz.jpg (1600 × 1600, 1 Pixel = 0,5 m); Norden ist oben.
 // Rundherum liegt umgebung.jpg (4 × 4 km), das zum Horizont hin im Dunst verschwindet.
 // Der Wald wird aus den dunklen, unruhigen Stellen des Luftbilds erzeugt.
+// Ein Klick öffnet je nach Bereich die Seite „link“, die Innenansicht („inside“) oder die Liste „list“ (FP_LISTS in flugplatz.js).
 const FP_AREAS = [
   { id: 'bahn', name: 'Bahn', color: '#e8f1fb', at: [800, 785], straight: true, poly: [[343,1138],[1159,460],[1198,508],[378,1183]],
-    link: ['#/bayairn/startliste', '🛫 Startliste öffnen (beide Richtungen)'] },
+    link: '#/bayairn/startliste' },
   // Startstellen an den Bahnenden; der Pfeil zeigt in Startrichtung (05 = nach Nordosten, 23 = nach Südwesten)
   { id: 'start-05', name: 'Start 05', desc: 'Startrichtung Nordost', color: '#35c46f', at: [430, 1085], straight: true, arrow: 1,
-    poly: [[343,1138],[428,1068],[463,1113],[378,1183]], link: ['#/bayairn/startliste/05', '🛫 Startliste Richtung 05 öffnen'] },
+    poly: [[343,1138],[428,1068],[463,1113],[378,1183]], link: '#/bayairn/startliste/05' },
   { id: 'start-23', name: 'Start 23', desc: 'Startrichtung Südwest', color: '#ff8a3d', at: [1136, 519], straight: true, arrow: -1,
-    poly: [[1074,530],[1159,460],[1198,508],[1113,578]], link: ['#/bayairn/startliste/23', '🛫 Startliste Richtung 23 öffnen'] },
-  { id: 'winde', name: 'Windenstart', desc: 'Flugzeuge abstellen', color: '#2f8fff', at: [1225, 330],
+    poly: [[1074,530],[1159,460],[1198,508],[1113,578]], link: '#/bayairn/startliste/23' },
+  { id: 'winde', list: 'winde', name: 'Windenstart', desc: 'Flugzeuge abstellen', color: '#2f8fff', at: [1225, 330],
     poly: [[1309,245],[1247,276],[1175,324],[1125,372],[1120,421],[1195,416],[1252,379],[1316,329],[1333,284]] },
-  { id: 'fschlepp-ost', name: 'F-Schlepp Ost', desc: 'Flugzeuge abstellen', color: '#ffc928', at: [1312, 462],
+  { id: 'fschlepp-ost', list: 'schlepp', name: 'F-Schlepp Ost', desc: 'Flugzeuge abstellen', color: '#ffc928', at: [1312, 462],
     poly: [[1345,395],[1319,417],[1287,456],[1267,492],[1252,521],[1284,525],[1320,492],[1361,464],[1373,433],[1365,408]] },
-  { id: 'fschlepp-west', name: 'F-Schlepp West', desc: 'Flugzeuge abstellen', color: '#ffc928', at: [400, 1205],
+  { id: 'fschlepp-west', list: 'schlepp', name: 'F-Schlepp West', desc: 'Flugzeuge abstellen', color: '#ffc928', at: [400, 1205],
     poly: [[509,1097],[464,1133],[417,1163],[365,1189],[348,1221],[415,1228],[488,1201],[548,1156],[583,1113],[537,1101]] },
-  { id: 'anhaenger-oben', name: 'Anhänger Obere Halle', desc: 'Anhängerstellfläche', color: '#1d242d', at: [640, 1045],
+  { id: 'anhaenger-oben', list: 'anhaenger', name: 'Anhänger Obere Halle', desc: 'Anhängerstellfläche', color: '#1d242d', at: [640, 1045],
     poly: [[743,953],[684,993],[643,1021],[603,1053],[591,1088],[649,1075],[695,1044],[733,1013],[760,977],[763,948]] },
-  { id: 'anhaenger-wald', name: 'Anhänger am Wald', desc: 'Anhängerstellfläche', color: '#1d242d', at: [965, 770],
+  { id: 'anhaenger-wald', list: 'anhaenger', name: 'Anhänger am Wald', desc: 'Anhängerstellfläche', color: '#1d242d', at: [965, 770],
     poly: [[1031,713],[991,727],[940,759],[908,788],[891,827],[928,832],[964,809],[1004,783],[1036,759],[1043,731]] },
-  { id: 'camping-oben', name: 'Camping Obere Halle', color: '#f0443e', at: [670, 1160],
+  { id: 'camping-oben', list: 'camping', name: 'Camping Obere Halle', color: '#f0443e', at: [670, 1160],
     poly: [[688,1096],[661,1115],[644,1145],[642,1190],[636,1222],[650,1218],[672,1192],[697,1160],[722,1130],[716,1117]] },
-  { id: 'camping-unten', name: 'Camping Untere Halle', color: '#f0443e', at: [925, 1030],
+  { id: 'camping-unten', list: 'camping', name: 'Camping Untere Halle', color: '#f0443e', at: [925, 1030],
     poly: [[973,989],[939,989],[911,980],[880,992],[876,1024],[892,1045],[911,1065],[943,1061],[965,1045],[973,1012]] },
   { id: 'halle-oben', name: 'Obere Halle', color: '#9fb0c2', at: [734, 1068], up: 11,
-    link: ['#/bayairn/flugzeuge', '✈️ Flugzeuge & Piloten öffnen'] },
+    link: '#/bayairn/flugzeuge' },
   { id: 'halle-unten-gebaeude', name: 'Untere Halle', color: '#c0573f', at: [1007, 949], up: 9, inside: true }, // öffnet nur die Innenansicht
   // Räume der unteren Halle: [u0, v0, u1, v1] als Anteil der Hallenlänge und -tiefe, wie in der Skizze
-  { id: 'halle-unten', name: 'Untere Halle', color: '#c99a62', room: [0, 0, 1, .62] },
+  { id: 'halle-unten', list: 'halle', name: 'Untere Halle', color: '#c99a62', room: [0, 0, 1, .62] },
   { id: 'casino', name: 'Casino', desc: 'Hier findet die Anmeldung statt', color: '#a8553f', room: [0, .62, .55, 1],
-    link: ['#/bayairn/anmeldung', '📝 Anmeldung & Teilnehmerliste öffnen'] },
-  { id: 'kueche', name: 'Küche', color: '#8fb3a5', room: [.55, .62, .74, 1] },
-  { id: 'wc', name: 'Bad / WC', color: '#7fa9cc', room: [.74, .62, 1, 1] },
-  { id: 'bar', name: 'Bar', color: '#c99a62', room: [.64, 0, .78, .15] },
-  { id: 'leinwand', name: 'Leinwand', color: '#eef2f6', room: [.955, .12, 1, .5] },
+    link: '#/bayairn/anmeldung' },
+  { id: 'kueche', list: 'kueche', name: 'Küche', color: '#8fb3a5', room: [.55, .62, .74, 1] },
+  { id: 'wc', list: 'wc', name: 'Bad / WC', color: '#7fa9cc', room: [.74, .62, 1, 1] },
+  { id: 'bar', list: 'bar', name: 'Bar', color: '#c99a62', room: [.64, 0, .78, .15] },
+  { id: 'leinwand', list: 'leinwand', name: 'Leinwand', color: '#eef2f6', room: [.955, .12, 1, .5] },
 ];
 
 const Platz3D = (() => {
