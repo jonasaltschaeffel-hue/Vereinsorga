@@ -2,7 +2,7 @@
 // bayDuty {area, skill, task, note, date, from, to, need, shifts: [{id (Teilnehmer), from, to}]}   Dienst, geplant in dienstplan.js (früher people: [IDs] für die ganze Zeit); liegt „to“ vor „from“, endet er am nächsten Tag
 //         {area, task, note, who}   Stellplatz (Listen mit „place“), ohne Zeit
 // bayStart {date, direction: '05' | '23', aircraft, pilot, copilot, method: 'winde' | 'fschlepp' | 'eigenstart', start, land, note}   start/land als „HH:MM“
-// bayPlane {name, reg, motor, twoSeat, perRound (Personen je Programmrunde), flies, pilots: [Namen], times: [{name, date, from, to}]}   times = wann ein zugewiesener Pilot fliegt und für alles andere gesperrt ist
+// bayPlane {name, reg, motor, twoSeat, duration (Minuten je Flug, gleich für alle desselben Musters), seats (Teilnehmer je Flug), flies, pilots: [Namen], times: [{name, date, from, to}]}   times = wann ein zugewiesener Pilot fliegt und für alles andere gesperrt ist
 // Recht: „bayairn“.
 
 const fpArea = id => FP_AREAS.find(a => a.id === id);
@@ -33,8 +33,10 @@ const FP_PLACES = FP_AREAS.filter(a => FP_LISTS[a.list]?.place);
 console.assert(FP_AREAS.every(a => a.link || a.inside || FP_LISTS[a.list]), 'Bereich ohne Aktion');
 const FP_DIRECTIONS = ['05', '23'];
 const planeName = p => [p.name, p.reg].filter(Boolean).join(' ');
+const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3);
+const clock = m => new Date(m * 6e4).toISOString().slice(11, 16); // Minuten → „HH:MM“
 const nowTime = () => time(new Date().toISOString());
-// Zeiten von Diensten und Programmrunden: {date, from, to} → [Beginn, Ende], vergleichbar als Text
+// Zeiten von Diensten und Programm: {date, from, to} → [Beginn, Ende], vergleichbar als Text
 const nextDay = key => new Date(Date.parse(key + 'T12:00Z') + 864e5).toISOString().slice(0, 10);
 const span = x => [`${x.date}T${x.from}`, `${x.to > x.from ? x.date : nextDay(x.date)}T${x.to}`];
 const overlaps = (a, b) => { const [a0, a1] = span(a), [b0, b1] = span(b); return a0 < b1 && b0 < a1; };
@@ -182,7 +184,7 @@ async function renderFlugzeuge() {
         <button class="btn primary" id="plNew">＋ Flugzeug</button></div>
       <ul class="list">${planes.map(p => `<li>
         <button class="fp-row grow" data-id="${p.id}"><span class="grow"><strong>${esc(planeName(p))}</strong>
-          <span class="muted">${p.twoSeat ? 'Doppelsitzer' : 'Einsitzer'} · ${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${pilotEntries(p.pilots, p.times || []).map(t => esc(t.name + (t.date ? ` (${flightTime(t)})` : ''))).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
+          <span class="muted">${planeMinutes(p)} min je Flug · ${p.twoSeat ? 'Doppelsitzer' : 'Einsitzer'} · ${p.motor ? 'Motormaschine · ' : ''}${p.pilots.length ? `Piloten: ${pilotEntries(p.pilots, p.times || []).map(t => esc(t.name + (t.date ? ` (${flightTime(t)})` : ''))).join(', ')}` : 'noch keine Piloten zugewiesen'}</span></span></button>
         <button class="btn small ${p.flies ? 'primary' : ''}" data-flies="${p.id}" aria-pressed="${!!p.flies}">${p.flies ? '✓ Fliegt' : 'Fliegt nicht'}</button>
       </li>`).join('') || '<li><span class="muted">Noch keine Flugzeuge. Leg das erste mit „＋ Flugzeug“ an.</span></li>'}</ul>
     </div>`;
@@ -212,7 +214,11 @@ async function openPlane(p) {
       <label class="check"><input type="checkbox" id="plFlies" ${!p || p.flies ? 'checked' : ''}> Fliegt mit</label>
       <label class="check"><input type="checkbox" id="plMotor" ${p?.motor ? 'checked' : ''}> Motormaschine (Eigenstart)</label>
       <label class="check"><input type="checkbox" id="plTwo" ${!p || p.twoSeat ? 'checked' : ''}> Doppelsitzer (jeder kann mitfliegen)</label>
-      <label for="plSeats">Personen je Programmrunde</label><input id="plSeats" type="number" min="1" max="50" required inputmode="numeric" value="${p ? planeSeats(p) : 2}" style="width:110px">
+      <div class="row">
+        <div><label for="plDur">Dauer je Flug (Minuten)</label><input id="plDur" type="number" min="5" max="600" required inputmode="numeric" value="${planeMinutes(p || {})}"></div>
+        <div><label for="plSeats">Teilnehmer je Flug</label><input id="plSeats" type="number" min="1" max="50" required inputmode="numeric" value="${planeSeats(p || {})}"></div>
+      </div>
+      <p class="muted" style="margin:8px 0">Die Dauer gilt für alle Flugzeuge dieses Musters.</p>
       <label for="plPilot">Zugewiesene Piloten</label>
       <input id="plPilot" list="fpPeople" maxlength="80" autocomplete="off" placeholder="Name eingeben oder auswählen">${participantOptions(people)}
       <div class="row">
@@ -250,6 +256,8 @@ async function openPlane(p) {
   };
   draw();
   if (!p) $('plName').focus();
+  const sameType = name => planes.filter(x => x.id !== p?.id && norm(x.name) === norm(name));
+  $('plName').addEventListener('change', ev => { const [x] = sameType(ev.target.value); if (x) $('plDur').value = planeMinutes(x); });
   $('plAdd').addEventListener('click', () => { if (add()) $('plPilot').focus(); });
   $('plPilot').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } });
   $('plPilots').addEventListener('click', ev => { const c = ev.target.closest('.chip'); if (!c) return;
@@ -261,7 +269,7 @@ async function openPlane(p) {
   $('plForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     if (!add()) return; // noch nicht hinzugefügten Piloten mitnehmen
-    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, twoSeat: $('plTwo').checked, perRound: Math.max(1, parseInt($('plSeats').value, 10) || 1), flies: $('plFlies').checked, pilots, times };
+    const rec = { ...(p || {}), name: $('plName').value.trim(), reg: $('plReg').value.trim(), motor: $('plMotor').checked, twoSeat: $('plTwo').checked, duration: Math.max(5, parseInt($('plDur').value, 10) || 30), seats: Math.max(1, parseInt($('plSeats').value, 10) || 1), flies: $('plFlies').checked, pilots, times };
     if (!rec.name) return err('Bitte das Muster eintragen.');
     // Startliste und Zuweisung finden das Flugzeug über den Namen
     if (planes.some(x => x.id !== p?.id && norm(planeName(x)) === norm(planeName(rec)))) return err('Dieses Flugzeug gibt es schon. Bitte mit dem Kennzeichen unterscheiden.');
@@ -269,6 +277,7 @@ async function openPlane(p) {
     const taken = rec.flies && times.find(clash);
     if (taken) return err(`${taken.name} ist am ${shortDay(taken.date)} da schon eingeteilt: ${clash(taken)}.`);
     await DB.save('bayPlane', rec);
+    for (const x of sameType(rec.name)) if (x.duration !== rec.duration) await DB.save('bayPlane', { ...x, duration: rec.duration });
     closeModal();
     toast('Gespeichert');
     renderFlugzeuge();
@@ -284,7 +293,6 @@ async function openPlane(p) {
 // ---------- Startliste: #/bayairn/startliste (alle), …/05 und …/23 ----------
 let fpDay = '';
 const fpDirection = () => location.hash.split('/')[3] || '';
-const minutes = t => +t.slice(0, 2) * 60 + +t.slice(3);
 const flightMinutes = f => f.start && f.land ? minutes(f.land) - minutes(f.start) : 0;
 const hhmm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 console.assert(hhmm(flightMinutes({ start: '09:50', land: '11:05' })) === '1:15', 'Flugzeit falsch berechnet');

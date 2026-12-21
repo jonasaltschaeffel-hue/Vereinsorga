@@ -409,10 +409,13 @@ table.account td.pos { color: var(--ok); }
 table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 #baySearch { margin-bottom: 4px; }
 /* Programm: Personen auf Stationen ziehen */
-.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: start; }
-.pg-grid .card { margin: 0; }
-.pg-grid .card p.muted { margin: 0 0 8px; }
-.pg-fly { grid-column: 1 / -1; }
+.pg-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.pg-time.pg-zone { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 5px; padding: 6px 8px; }
+.pg-time > .num { display: flex; justify-content: space-between; font-size: 14px; }
+.pg-time .pg-chip { min-height: 32px; padding: 3px 10px; font-size: 14px; text-align: left; }
+#pgDone { margin-top: 16px; }
+#pgDone summary { cursor: pointer; font-weight: 600; }
+.pg-done { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .pg-over { color: var(--danger); }
 .pg-zone { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; min-height: 58px; padding: 9px; border: 2px dashed var(--line); border-radius: 12px; }
 .pg-zone.over { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
@@ -440,8 +443,6 @@ table.account tfoot td { border-top: 2px solid var(--line); border-bottom: 0; }
 .pg-wishes select { margin-top: 4px; }
 .pg-wishes label { display: block; margin-top: 8px; }
 .pg-person .chip { font-size: 14px; padding: 6px 11px; }
-.pg-round { margin-bottom: 8px; align-items: center; flex-wrap: nowrap; }
-.pg-round > input { min-width: 0; }
 main:has(.dp-layout) { max-width: 1250px; }
 .dp-top { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
 .dp-top .grow, .dp-head .grow { flex: 1; min-width: 0; }

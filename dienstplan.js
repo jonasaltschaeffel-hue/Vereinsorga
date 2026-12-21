@@ -38,7 +38,6 @@ const dutyNeed = d => d.need || Math.max(1, d.people?.length || 0);
 
 // Rechnen in Minuten: {date, from, to} → [Beginn, Ende]
 const mins = x => span(x).map(t => Date.parse(t + 'Z') / 6e4);
-const clock = m => new Date(m * 6e4).toISOString().slice(11, 16);
 // Was von einem Zeitraum übrig bleibt, wenn man die belegten Zeiten herausnimmt
 const cut = (range, busy) => busy.reduce((rest, [a, b]) => rest.flatMap(([x, y]) => b <= x || a >= y ? [[x, y]] : [[x, a], [b, y]].filter(([p, q]) => p < q)), [range]);
 // Einsätze auf möglichst wenige Zeilen verteilen; so viele Personen sind höchstens gleichzeitig da
@@ -64,15 +63,12 @@ function dutyClash(ctx, p, x, skip = () => false) {
   const [a, b] = mins(x), hit = busyOf(ctx, p, x, skip).find(y => y.from < b && y.to > a);
   return hit && `${hit.text}, ${clock(hit.from)}–${clock(hit.to)}`;
 }
-// Alles mit Uhrzeit, was die Person rund um x schon hat: Dienste und Programmrunden (Stationen, Fliegen), {from, to, text} in Minuten
+// Alles mit Uhrzeit, was die Person rund um x schon hat: Dienste, Flug und Programm, {from, to, text} in Minuten
 const busyOf = (ctx, p, x, skip = () => false) => p.id === NOBODY.id ? [] : [
   ...ctx.shifts.filter(s => s.shift.id === p.id && !skip(s)),
-  ...[...new Set([x.date, dayOfMin(mins(x)[1] - 1)])].flatMap(date => pgItems(ctx, p, date).filter(s => s.from)),
+  ...[...new Set([x.date, dayOfMin(mins(x)[1] - 1)])].flatMap(date => pgItems(ctx, p, date)),
 ].map(s => { const [from, to] = mins(s); return { from, to, text: s.task }; });
-const pgItems = (ctx, p, date) => { const items = ctx.itemsOf(p.id, date); return ctx.slotsOf(date).filter(s => items[s.id]).map(s => {
-  const it = items[s.id], pl = ctx.planes.find(y => y.id === it.pl);
-  return { date, from: s.from, to: s.to, task: pl ? `Fliegen mit ${planeName(pl)}` : ctx.stations.find(y => y.id === it.st).name };
-}); };
+const pgItems = (ctx, p, date) => Object.values(ctx.itemsOf(p.id, date)).map(it => ({ date, from: it.from, to: it.to, task: (it.pl ? 'Fliegen mit ' : '') + ctx.itemName(it) }));
 const personOf = (ctx, id) => [NOBODY, ...ctx.people].find(p => p.id === id);
 
 async function renderDienstplan() {
@@ -118,9 +114,8 @@ async function renderDienstplan() {
   else if (sel) {
     const parts = new Map(staff.map(p => [p, freeIn(p, sel)])), whole = p => parts.get(p).length === 1 && parts.get(p)[0][1] - parts.get(p)[0][0] === sel.to - sel.from;
     const special = skillsFor(cur).some(s => ONLY_SKILLS.includes(s)), fit = staff.filter(p => canDo(p, cur)), able = p => onlyFor(p).length > 0 && canDo(p, cur), rank = who => [...who].sort((a, b) => able(b) - able(a));
-    const untimed = p => pgItems(ctx, p, cur.date).filter(s => !s.from).length;
     const clash = p => dutyClash(ctx, p, { date: dayOfMin(sel.from), from: clock(sel.from), to: clock(sel.to) }) || '';
-    const chip = p => `<button class="pg-chip" data-p="${p.id}">${able(p) ? '⭐ ' : ''}${esc(p.name)}<small>${esc(!canDo(p, cur) ? `nur ${skillNames(p)}` : whole(p) ? skillNames(p) || p.func : parts.get(p).length ? `nur ${parts.get(p).map(r => r.map(clock).join('–')).join(', ')}` : clash(p))}${untimed(p) ? `<br>⚠️ Programm ohne Uhrzeit: ${untimed(p)}×` : ''}</small></button>`;
+    const chip = p => `<button class="pg-chip" data-p="${p.id}">${able(p) ? '⭐ ' : ''}${esc(p.name)}<small>${esc(!canDo(p, cur) ? `nur ${skillNames(p)}` : whole(p) ? skillNames(p) || p.func : parts.get(p).length ? `nur ${parts.get(p).map(r => r.map(clock).join('–')).join(', ')}` : clash(p))}</small></button>`;
     const group = (title, who, empty) => who.length || empty ? `<h3 class="sub-title">${title} (${who.length})</h3><div class="dp-people">${who.map(chip).join('') || `<span class="muted">${empty}</span>`}</div>` : '';
     const free = fit.filter(whole), none = fit.filter(p => !parts.get(p).length);
     pool = `<p class="muted">Für <b>${esc(cur.task)}</b>, ${shortDay(cur.date)} ${clock(sel.from)}–${clock(sel.to)}. Auf einen Tag ziehen, dann den Balken an den Rändern auf die Uhrzeit ziehen. Antippen: Uhrzeit eintippen.</p>
