@@ -43,6 +43,30 @@ const DR_SAMPLES = [
   { id: 'dr-bier', name: 'Bier', alcoholic: true, glass: 'flasche', colors: ['#f7c04a', '#d9870f'] },
 ];
 
+// Weitere empfohlene Cocktails (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
+const CT2_SAMPLES = [
+  { id: 'ct-caipirinha', name: 'Caipirinha', alcoholic: true, glass: 'tumbler', colors: ['#f3f7d6', '#cfe08a'], garnish: 'lime',
+    ingredients: [['5 cl', 'Cachaça'], ['1', 'Limette (geachtelt)'], ['2 TL', 'brauner Rohrzucker'], ['', 'Crushed Ice']],
+    steps: 'Limettenstücke mit dem Zucker im Glas kräftig andrücken.\nGlas mit Crushed Ice füllen.\nCachaça darübergießen und umrühren.' },
+  { id: 'ct-sex-on-the-beach', name: 'Sex on the Beach', alcoholic: true, glass: 'highball', colors: ['#ffb36b', '#e8455a'], garnish: 'orange',
+    ingredients: [['4 cl', 'Wodka'], ['2 cl', 'Pfirsichlikör'], ['4 cl', 'Orangensaft'], ['4 cl', 'Cranberrysaft'], ['', 'Eiswürfel']],
+    steps: 'Alle Zutaten mit Eis im Shaker kräftig schütteln.\nAuf frisches Eis ins Glas abseihen.\nMit einer Orangenscheibe garnieren.' },
+  { id: 'ct-swimming-pool', name: 'Swimming Pool', alcoholic: true, glass: 'hurricane', colors: ['#bfe9ff', '#1e9bd7'], garnish: 'pineapple',
+    ingredients: [['4 cl', 'Wodka'], ['2 cl', 'Blue Curaçao'], ['4 cl', 'Ananassaft'], ['2 cl', 'Kokoscreme (Cream of Coconut)'], ['2 cl', 'Sahne'], ['', 'Crushed Ice']],
+    steps: 'Wodka, Ananassaft, Kokoscreme und Sahne mit Eis im Shaker schütteln.\nAuf Crushed Ice ins Glas abseihen.\nBlue Curaçao langsam darübergießen.\nMit einem Ananasstück garnieren.' },
+  { id: 'ct-aperol-spritz', name: 'Aperol Spritz', alcoholic: true, glass: 'hurricane', colors: ['#ffb347', '#ff6a1a'], garnish: 'orange',
+    ingredients: [['6 cl', 'Aperol'], ['9 cl', 'Prosecco'], ['', 'Sodawasser zum Auffüllen'], ['', 'Eiswürfel']],
+    steps: 'Glas mit Eis füllen.\nProsecco und Aperol hineingeben.\nMit einem Schuss Sodawasser auffüllen.\nMit einer Orangenscheibe garnieren.' },
+  { id: 'ct-hugo', name: 'Hugo', alcoholic: true, glass: 'hurricane', colors: ['#f7fbe8', '#dcebb5'], garnish: 'mint',
+    ingredients: [['2 cl', 'Holunderblütensirup'], ['10 cl', 'Prosecco'], ['', 'Sodawasser zum Auffüllen'], ['3–4', 'Minzblätter'], ['1', 'Limettenscheibe'], ['', 'Eiswürfel']],
+    steps: 'Minze und Limettenscheibe ins Glas geben.\nGlas mit Eis füllen, Holunderblütensirup dazugeben.\nMit Prosecco und einem Schuss Sodawasser auffüllen, kurz umrühren.' },
+  { id: 'ct-virgin-mojito', name: 'Virgin Mojito', alcoholic: false, glass: 'highball', colors: ['#eaf7e3', '#bfe3a8'], garnish: 'mint',
+    ingredients: [['½', 'Limette (geviertelt)'], ['2 TL', 'brauner Rohrzucker'], ['8–10', 'Minzblätter'], ['', 'Sodawasser zum Auffüllen'], ['', 'Crushed Ice']],
+    steps: 'Limettenviertel mit dem Zucker im Glas andrücken.\nMinzblätter dazugeben und leicht andrücken.\nGlas mit Crushed Ice füllen.\nMit Sodawasser auffüllen und umrühren.' },
+  { id: 'ct-shirley-temple', name: 'Shirley Temple', alcoholic: false, glass: 'highball', colors: ['#ffd1d6', '#e2403a'], garnish: 'cherry',
+    ingredients: [['2 cl', 'Grenadinesirup'], ['', 'Ginger Ale zum Auffüllen'], ['', 'Eiswürfel']],
+    steps: 'Glas mit Eis füllen.\nMit Ginger Ale auffüllen.\nGrenadine langsam hineinlaufen lassen.\nMit einer Cocktailkirsche garnieren.' },
+];
 // Vorschläge Longdrinks & Shots (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
 const LD_SAMPLES = [
   { id: 'ld-vodka-e', name: 'Vodka-E', glass: 'highball', colors: ['#f4f7b0', '#d6e04a'], garnish: 'none',
@@ -84,7 +108,7 @@ async function loadCocktails() {
       }
     }
     const names = new Set(list.map(c => norm(c.name)));
-    for (const [i, s] of [...LD_SAMPLES, ...SH_SAMPLES].entries()) {
+    for (const [i, s] of [...CT2_SAMPLES, ...LD_SAMPLES, ...SH_SAMPLES].entries()) {
       if (!known.has(s.id) && !names.has(norm(s.name))) await DB.save('cocktail', { alcoholic: true, price: 0, note: '', photo: '', ...s,
         ingredients: s.ingredients.map(([amount, item]) => ({ amount, item })), order: 100 + i });
     }
