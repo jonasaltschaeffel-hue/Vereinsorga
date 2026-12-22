@@ -23,7 +23,11 @@ function splitName(p) {
 const fullName = (first, last) => `${first.trim()} ${last.trim()}`.trim();
 const BAY_SIZES = ['116', '128', '140', '152', '164', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const BAY_QUICK = { kosten: ['Teilnehmerbeitrag', 'T-Shirt', 'Ausflug', 'Sonstiges'], zahlung: ['Überweisung', 'Bar bezahlt', 'Anzahlung'] };
-const bayState = { query: '', func: '' };
+const bayState = { query: '', func: '', list: false }; // list = Empfangsansicht: nur die Liste
+// Empfangsliste: nach Verein (ohne Verein zuletzt), dann Nachname, dann Vorname
+const byGroupName = (a, b) => (!a.group - !b.group) || (a.group || '').localeCompare(b.group || '', 'de', { sensitivity: 'base' })
+  || splitName(a).last.localeCompare(splitName(b).last, 'de') || splitName(a).first.localeCompare(splitName(b).first, 'de');
+console.assert([{ name: 'Zoe Abel' }, { name: 'Anna Berg', group: 'b' }, { name: 'Max Adam', group: 'B' }, { name: 'Ben Zahn', group: 'a' }].sort(byGroupName).map(p => p.name).join() === 'Ben Zahn,Max Adam,Anna Berg,Zoe Abel', 'Empfangsliste falsch sortiert');
 // Armbandfarbe nach Alter (Jugendschutz)
 const BAY_BANDS = [
   { until: 15, name: 'Rot', label: 'unter 16', css: 'red' },
@@ -117,7 +121,7 @@ const saldoText = s => s > 0.004 ? `offen ${euro(s)}` : s < -0.004 ? `Guthaben $
 const saldoClass = s => s > 0.004 ? 'open' : s < -0.004 ? 'credit' : 'zero';
 
 async function renderBayAirn() {
-  const team = bayTeam(), one = team ? 'Funktionär' : 'Teilnehmer';
+  const team = bayTeam(), one = team ? 'Funktionär' : 'Teilnehmer', listOnly = !team && bayState.list;
   setTitle(team ? 'Funktionäre' : 'Anmeldung', '#/bayairn');
   const ctx = await loadBay();
   const participants = ctx.participants.filter(team ? canServe : signsUp);
@@ -130,7 +134,7 @@ async function renderBayAirn() {
   const sizeCounts = BAY_SIZES.map(s => [s, shirts.filter(p => p.size === s).length]).filter(([, n]) => n);
   const noSize = shirts.filter(p => !p.size).length;
 
-  view.innerHTML = `
+  view.innerHTML = `${listOnly ? '' : `
     <nav class="tabs" aria-label="Liste"><a class="${team ? '' : 'active'}" href="#/bayairn/anmeldung">Anmeldung Teilnehmer</a><a class="${team ? 'active' : ''}" href="#/bayairn/anmeldung/funktionaere">Funktionäre</a></nav>
     <div class="kpis">
       <div class="kpi"><span>${team ? 'Funktionäre' : 'Angemeldet'}</span><strong id="bayIn"></strong></div>
@@ -151,11 +155,12 @@ async function renderBayAirn() {
       <p class="muted" style="margin:10px 0 0;font-size:14px">Excel-Spalten: <b>Vorname</b> und <b>Nachname</b> (oder <b>Name</b> mit beidem), optional
         <b>Verein</b>, <b>Alter</b>, <b>Funktion</b>, <b>T-Shirt</b> (ja/nein) und <b>Größe</b>.
         Wer keine Funktion eingetragen hat, kommt zu den Teilnehmern. Export, Sammelbuchung und Zurücksetzen gelten für beide Listen.</p>
-    </div>
+    </div>`}
     <div class="card">
-      <div class="card-head"><h2>${team ? 'Funktionäre' : 'Teilnehmer'} (${participants.length})</h2></div>
+      <div class="card-head"><h2>${listOnly ? 'Angemeldet <span id="bayIn"></span>' : `${team ? 'Funktionäre' : 'Teilnehmer'} (${participants.length})`}</h2>
+        ${team ? '' : `<button class="btn" id="bayListOnly">${listOnly ? '✕ Alles zeigen' : '📋 Nur Liste'}</button>`}</div>
       <input type="search" id="baySearch" placeholder="🔍 Name oder Verein suchen …" autocomplete="off" value="${esc(bayState.query)}">
-      <div class="chips" id="bayFuncs">
+      <div class="chips" id="bayFuncs" ${listOnly ? 'hidden' : ''}>
         <button class="chip ${!bayState.func ? 'active' : ''}" data-f="">Alle</button>
         ${funcs.filter(funcCount).map(f => `<button class="chip ${bayState.func === f ? 'active' : ''}" data-f="${esc(f)}">${esc(f)}</button>`).join('')}
       </div>
@@ -165,7 +170,7 @@ async function renderBayAirn() {
         <tbody id="bayList"></tbody>
       </table></div>
     </div>
-    ${participants.length ? `
+    ${participants.length && !listOnly ? `
     <div class="bay-summary">
       <div class="card"><h2>Nach Funktion</h2>
         <ul class="list">${funcs.filter(funcCount).map(f => `<li><span class="grow">${esc(f)}</span><span class="num">${funcCount(f)}</span></li>`).join('')}
@@ -178,12 +183,14 @@ async function renderBayAirn() {
 
   const drawList = () => {
     const q = norm(bayState.query);
-    const list = participants.filter(p => (!bayState.func || p.func === bayState.func) && (!q || norm(p.name + ' ' + (p.group || '')).includes(q)));
-    document.getElementById('bayList').innerHTML = list.length ? list.map(p => {
-      const a = accounts.get(p.id), band = bayBand(p.age);
-      return `<tr class="${!team && p.checkedIn ? 'in' : ''}" data-id="${p.id}">
+    const list = participants.filter(p => (listOnly || !bayState.func || p.func === bayState.func) && (!q || norm(p.name + ' ' + (p.group || '')).includes(q)));
+    if (listOnly) list.sort(byGroupName);
+    document.getElementById('bayList').innerHTML = list.length ? list.map((p, i) => {
+      const a = accounts.get(p.id), band = bayBand(p.age), nm = splitName(p);
+      const group = listOnly && (i === 0 || norm(list[i - 1].group) !== norm(p.group)) && list.filter(x => norm(x.group) === norm(p.group));
+      return `${group ? `<tr class="bay-group"><th colspan="6">${esc(p.group || 'ohne Verein')} <span class="muted">(${group.length})</span></th></tr>` : ''}<tr class="${!team && p.checkedIn ? 'in' : ''}" data-id="${p.id}">
         ${team ? '' : `<td><input type="checkbox" ${p.checkedIn ? 'checked' : ''} aria-label="${esc(p.name)} angemeldet"></td>`}
-        <td><button class="link">${esc(p.name)}</button>${p.func && p.func !== 'Teilnehmer' ? `<span class="muted">${esc(p.func)}</span>` : ''}</td>
+        <td><button class="link">${esc(listOnly && nm.last ? `${nm.last}, ${nm.first}` : p.name)}</button>${p.func && p.func !== 'Teilnehmer' ? `<span class="muted">${esc(p.func)}</span>` : ''}</td>
         <td>${esc(p.group || '–')}</td>
         <td>${band ? `<span class="band ${band.css}" title="Armband ${band.name}">${esc(p.age)}</span>` : '<span class="muted" title="Alter fehlt">?</span>'}</td>
         <td>${p.tshirt ? esc(p.size || 'ja, Größe?') : '–'}</td>
@@ -214,6 +221,8 @@ async function renderBayAirn() {
     document.querySelectorAll('#bayFuncs .chip').forEach(c => c.classList.toggle('active', c === chip));
     drawList();
   });
+  document.getElementById('bayListOnly')?.addEventListener('click', () => { bayState.list = !listOnly; renderBayAirn(); });
+  if (listOnly) return;
   document.getElementById('bayNew').addEventListener('click', () => openBayParticipant(null));
   document.getElementById('bayFile').addEventListener('change', async ev => {
     const file = ev.target.files[0];

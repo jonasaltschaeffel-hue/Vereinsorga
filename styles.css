@@ -387,6 +387,7 @@ fieldset.scope legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
 .bay-table .link { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .bay-table td .muted { display: block; font-size: 13px; }
 .bay-table .short { display: none; }
+.bay-table tr.bay-group th { padding-top: 16px; font-size: 16px; text-align: left; border-bottom: 2px solid var(--line); }
 @media (max-width: 640px) {
   .bay-table { font-size: 13.5px; }
   .bay-table th, .bay-table td { padding: 8px 4px; }
