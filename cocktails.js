@@ -4,7 +4,8 @@
 // cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish, food (Essen), plain (normales Getränk ohne Rezept),
 //           ingredients [{amount, item}], steps (eine Zeile = ein Schritt), note, photo (Data-URL), order}
 
-const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug', flasche: 'Flasche' };
+const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug', flasche: 'Flasche 0,5 l' };
+const ctSize = c => c.glass === 'flasche' ? '0,5 l' : ''; // jede Flasche hat 0,5 Liter
 const ctKind = c => c.food ? 'food' : c.plain ? 'drink' : 'cocktail';
 const CT_GARNISH = { lime: 'Limette', orange: 'Orange', pineapple: 'Ananas', mint: 'Minze', cherry: 'Kirsche', none: 'keine' };
 const ctState = { filter: 'all', query: '' };
@@ -95,7 +96,7 @@ function cocktailSvg(c) {
     ${(s.ice || []).map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="20" rx="5" fill="#fff" opacity=".45" transform="rotate(12 ${x + 11} ${y + 10})"/>`).join('')}
     ${s.handle ? `<path d="${s.handle}" fill="none" stroke="#9fb3c4" stroke-width="7" stroke-linecap="round" opacity=".8"/>` : ''}
     <path d="${s.glass}" fill="#ffffff" fill-opacity=".18" stroke="#9fb3c4" stroke-width="3" stroke-linejoin="round"/>
-    ${s.bottle ? '<rect x="86" y="16" width="28" height="12" rx="3" fill="#e8505b"/><rect x="74" y="116" width="52" height="36" rx="4" fill="#ffffff" opacity=".85"/>' : ''}
+    ${s.bottle ? '<rect x="86" y="16" width="28" height="12" rx="3" fill="#e8505b"/><rect x="74" y="116" width="52" height="36" rx="4" fill="#ffffff" opacity=".85"/><text x="100" y="140" font-size="15" font-weight="700" text-anchor="middle" fill="#555" font-family="sans-serif">0,5 l</text>' : ''}
     ${s.base ? '<ellipse cx="100" cy="164" rx="36" ry="7" fill="#ffffff" fill-opacity=".3" stroke="#9fb3c4" stroke-width="3"/>' : ''}
     ${garnish}
   </svg>`;
@@ -138,7 +139,7 @@ async function renderCocktails() {
       <button class="ct-card" data-id="${c.id}">
         <span class="ct-thumb">${ctImage(c)}</span>
         <strong>${esc(c.name)}</strong>
-        <span class="ct-meta">${ctBadge(c)}${c.price ? `<span class="ct-price">${euro(c.price)}</span>` : ''}</span>
+        <span class="ct-meta">${ctBadge(c)}${ctSize(c) ? `<span class="tag">${ctSize(c)}</span>` : ''}${c.price ? `<span class="ct-price">${euro(c.price)}</span>` : ''}</span>
       </button>`;
     const html = [['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['food', '🍽️ Essen']].map(([k, title]) => {
       const items = shown.filter(c => ctKind(c) === k);
@@ -380,7 +381,7 @@ function menuHtml(list, prefs) {
     <div class="menu-item">
       ${prefs.images ? `<div class="menu-thumb">${ctImage(c)}</div>` : ''}
       <div class="menu-text">
-        <div class="menu-line"><span class="menu-name">${esc(c.name)}</span>${prefs.prices && c.price ? `<span class="menu-dots"></span><span class="menu-price">${euro(c.price)}</span>` : ''}</div>
+        <div class="menu-line"><span class="menu-name">${esc(c.name)}${ctSize(c) ? ` <small>${ctSize(c)}</small>` : ''}</span>${prefs.prices && c.price ? `<span class="menu-dots"></span><span class="menu-price">${euro(c.price)}</span>` : ''}</div>
         ${prefs.ingredients ? `<div class="menu-ing">${esc((c.ingredients || []).map(i => i.item.replace(/\s*\(.*?\)/g, '').replace(/ zum Auffüllen/i, '')).filter(x => !/eiswürfel|crushed ice/i.test(x)).join(' · '))}</div>` : ''}
       </div>
     </div>`;
