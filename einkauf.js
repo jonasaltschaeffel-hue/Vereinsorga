@@ -127,7 +127,7 @@ function partyCalc(c, cocktails) {
 
 async function renderEinkauf() {
   setTitle('Einkaufsliste Cocktails', '#/cocktails');
-  const cocktails = (await loadCocktails()).filter(c => !c.food); // Essen rechnet der Party-Rechner nicht mit
+  const cocktails = (await loadCocktails()).filter(c => !c.food && !c.plain); // Essen und normale Getränke rechnet der Party-Rechner nicht mit
   const c = partyConfig();
   const bay = Auth.can('bayairn') ? await DB.all('bayParticipant') : [];
   view.innerHTML = `

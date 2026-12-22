@@ -1,10 +1,11 @@
-// Cocktails & Mischgetränke: Übersicht, Rezeptseite, druckbare Getränkekarte,
+// Getränke, Cocktails & Essen: Übersicht, Rezeptseite, druckbare Getränkekarte,
 // Übernahme in die Getränkevergabe. Rechte: „cocktails“ (ansehen), „cocktails_bearbeiten“.
 //
-// cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish,
+// cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish, food (Essen), plain (normales Getränk ohne Rezept),
 //           ingredients [{amount, item}], steps (eine Zeile = ein Schritt), note, photo (Data-URL), order}
 
-const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse' };
+const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug' };
+const ctKind = c => c.food ? 'food' : c.plain ? 'drink' : 'cocktail';
 const CT_GARNISH = { lime: 'Limette', orange: 'Orange', pineapple: 'Ananas', mint: 'Minze', cherry: 'Kirsche', none: 'keine' };
 const ctState = { filter: 'all', query: '' };
 const canEditCt = () => Auth.can('cocktails_bearbeiten');
@@ -31,11 +32,27 @@ const CT_SAMPLES = [
     steps: 'Säfte und Zuckersirup mit Eis im Shaker kurz schütteln.\nIn ein Glas mit Eis abseihen.\nMit Sodawasser auffüllen.\nMit einer Orangenscheibe garnieren.' },
 ];
 
+// Normale Getränke (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
+const DR_SAMPLES = [
+  { id: 'dr-wasser', name: 'Wasser', glass: 'highball', colors: ['#eef8ff', '#cfe9fb'] },
+  { id: 'dr-limo-gelb', name: 'Gelbe Limo', glass: 'highball', colors: ['#fff59d', '#ffd54f'] },
+  { id: 'dr-limo-weiss', name: 'Weiße Limo', glass: 'highball', colors: ['#fbfdf4', '#e6efd6'] },
+  { id: 'dr-apfelschorle', name: 'Apfelschorle', glass: 'highball', colors: ['#ffe9a8', '#f2bb4a'] },
+  { id: 'dr-spezi', name: 'Spezi', glass: 'highball', colors: ['#b5683a', '#5a2d14'] },
+  { id: 'dr-bier', name: 'Bier', alcoholic: true, glass: 'krug', colors: ['#fffbea', '#f2a516'] },
+];
+
 async function loadCocktails() {
   let list = await DB.all('cocktail');
-  if (!list.length && canEditCt() && !(await DB.all('cocktail', { includeDeleted: true })).length) {
-    for (const [i, s] of CT_SAMPLES.entries()) {
-      await DB.save('cocktail', { ...s, ingredients: s.ingredients.map(([amount, item]) => ({ amount, item })), note: '', photo: '', order: i });
+  if (canEditCt()) {
+    const known = new Set((await DB.all('cocktail', { includeDeleted: true })).map(c => c.id));
+    if (!known.size) {
+      for (const [i, s] of CT_SAMPLES.entries()) {
+        await DB.save('cocktail', { ...s, ingredients: s.ingredients.map(([amount, item]) => ({ amount, item })), note: '', photo: '', order: i });
+      }
+    }
+    for (const [i, s] of DR_SAMPLES.entries()) {
+      if (!known.has(s.id)) await DB.save('cocktail', { alcoholic: false, price: 0, garnish: 'none', ...s, plain: true, ingredients: [], steps: '', note: '', photo: '', order: -100 + i });
     }
     list = await DB.all('cocktail');
   }
@@ -55,7 +72,7 @@ function cocktailSvg(c) {
     tasse: { glass: 'M52 62 L136 62 L132 166 Q131 176 121 176 L67 176 Q57 176 56 166 Z', liquid: 'M55 82 L133 82 L129 164 Q128 172 120 172 L68 172 Q60 172 59 164 Z',
       handle: 'M135 84 C172 84 172 148 132 148' },
   };
-  const s = shapes[c.glass] || shapes.highball;
+  const s = shapes[c.glass === 'krug' ? 'tasse' : c.glass] || shapes.highball;
   const garnish = {
     lime: '<circle cx="138" cy="40" r="16" fill="#9ccc4a" stroke="#6f9a2a" stroke-width="3"/><path d="M138 26 V54 M124 40 H152 M128 30 L148 50 M148 30 L128 50" stroke="#e8f5c8" stroke-width="2"/>',
     orange: '<circle cx="138" cy="40" r="16" fill="#ffb13b" stroke="#e8871e" stroke-width="3"/><path d="M138 26 V54 M124 40 H152 M128 30 L148 50 M148 30 L128 50" stroke="#ffe0a3" stroke-width="2"/>',
@@ -86,36 +103,41 @@ const ctBadge = c => c.food ? '<span class="tag">🍽️ Essen</span>'
 
 // ---------- Übersicht ----------
 async function renderCocktails() {
-  setTitle('Cocktails', '#/');
+  setTitle('Getränke & Essen', '#/');
   const list = await loadCocktails();
   const edit = canEditCt();
   view.innerHTML = `
     <div class="card">
       <div class="action-row">
-        ${edit ? '<button class="btn primary" id="ctNew">＋ Cocktail</button><button class="btn primary" id="ctNewFood">＋ Essen</button>' : ''}
+        ${edit ? '<button class="btn primary" id="ctNewDrink">＋ Getränk</button><button class="btn primary" id="ctNew">＋ Cocktail</button><button class="btn primary" id="ctNewFood">＋ Essen</button>' : ''}
         <button class="btn" id="ctMenu">🖨 Getränkekarte</button>
         ${Auth.can('einrichtung') ? '<button class="btn" id="ctToDrinks">🥤 In Getränkevergabe übernehmen</button>' : ''}
       </div>
-      <input type="search" id="ctSearch" placeholder="🔍 Cocktail, Essen oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
+      <input type="search" id="ctSearch" placeholder="🔍 Getränk, Cocktail, Essen oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
       <div class="chips" id="ctFilter">
-        ${[['all', 'Alle'], ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol'], ['food', '🍽️ Essen']].map(([k, l]) =>
+        ${[['all', 'Alle'], ['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['food', '🍽️ Essen'], ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol']].map(([k, l]) =>
           `<button class="chip ${ctState.filter === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('')}
       </div>
     </div>
-    <div class="ct-grid" id="ctGrid"></div>
+    <div id="ctGrid"></div>
     ${canEditCt() || Auth.can('einrichtung') ? '<p class="ct-footer-link"><a href="#/einkauf">🛒 Einkaufsliste für die Party berechnen</a></p>' : ''}`;
 
   const draw = () => {
     const q = norm(ctState.query);
-    const kind = c => c.food ? 'food' : c.alcoholic ? 'alc' : 'free';
-    const shown = list.filter(c => (ctState.filter === 'all' || ctState.filter === kind(c))
+    const f = ctState.filter;
+    const shown = list.filter(c => (f === 'all' || f === ctKind(c) || (f === 'alc' && c.alcoholic) || (f === 'free' && !c.food && !c.alcoholic))
       && (!q || norm(c.name + ' ' + (c.ingredients || []).map(i => i.item).join(' ')).includes(q)));
-    document.getElementById('ctGrid').innerHTML = shown.length ? shown.map(c => `
+    const card = c => `
       <button class="ct-card" data-id="${c.id}">
         <span class="ct-thumb">${ctImage(c)}</span>
         <strong>${esc(c.name)}</strong>
         <span class="ct-meta">${ctBadge(c)}${c.price ? `<span class="ct-price">${euro(c.price)}</span>` : ''}</span>
-      </button>`).join('') : `<p class="muted">${list.length ? 'Kein Cocktail gefunden.' : 'Noch keine Cocktails angelegt.'}</p>`;
+      </button>`;
+    const html = [['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['food', '🍽️ Essen']].map(([k, title]) => {
+      const items = shown.filter(c => ctKind(c) === k);
+      return items.length ? `<h2 class="ct-section">${title}</h2><div class="ct-grid">${items.map(card).join('')}</div>` : '';
+    }).join('');
+    document.getElementById('ctGrid').innerHTML = html || `<p class="muted">${list.length ? 'Nichts gefunden.' : 'Noch nichts angelegt.'}</p>`;
     document.querySelectorAll('.ct-card').forEach(b => b.addEventListener('click', () => { location.hash = '#/cocktails/' + b.dataset.id; }));
   };
   draw();
@@ -128,23 +150,25 @@ async function renderCocktails() {
     draw();
   });
   document.getElementById('ctNew')?.addEventListener('click', () => openCocktailForm(null));
-  document.getElementById('ctNewFood')?.addEventListener('click', () => openCocktailForm(null, true));
+  document.getElementById('ctNewFood')?.addEventListener('click', () => openCocktailForm(null, 'food'));
+  document.getElementById('ctNewDrink')?.addEventListener('click', () => openCocktailForm(null, 'drink'));
   document.getElementById('ctMenu').addEventListener('click', () => openCocktailMenu(list));
   document.getElementById('ctToDrinks')?.addEventListener('click', () => openCocktailsToDrinks(list, null));
 }
 
 // ---------- Rezeptseite ----------
 async function renderCocktailDetail(id) {
-  setTitle('Cocktails', '#/cocktails');
+  setTitle('Getränke & Essen', '#/cocktails');
   const list = await loadCocktails();
   const c = list.find(x => x.id === id);
   if (!c) {
-    view.innerHTML = '<div class="card"><p>Dieser Cocktail existiert nicht mehr.</p><a class="btn" href="#/cocktails">Zur Übersicht</a></div>';
+    view.innerHTML = '<div class="card"><p>Diesen Eintrag gibt es nicht mehr.</p><a class="btn" href="#/cocktails">Zur Übersicht</a></div>';
     return;
   }
   const steps = String(c.steps || '').split('\n').map(s => s.trim()).filter(Boolean);
+  const hasRecipe = (c.ingredients || []).length || steps.length;
   view.innerHTML = `
-    <a class="btn small" href="#/cocktails" style="margin-bottom:12px">← Alle Cocktails</a>
+    <a class="btn small" href="#/cocktails" style="margin-bottom:12px">← Zur Übersicht</a>
     <div class="card ct-detail">
       <div class="ct-hero">
         <div class="ct-hero-img">${ctImage(c)}</div>
@@ -155,7 +179,7 @@ async function renderCocktailDetail(id) {
           ${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
         </div>
       </div>
-      <div class="ct-recipe">
+      <div class="ct-recipe" ${hasRecipe ? '' : 'hidden'}>
         <div>
           <h3 class="sub-title">Zutaten</h3>
           <ul class="list ct-ingredients">${(c.ingredients || []).map(i => `
@@ -184,9 +208,11 @@ async function renderCocktailDetail(id) {
 }
 
 // ---------- Anlegen / Bearbeiten ----------
-function openCocktailForm(c, asFood) {
+function openCocktailForm(c, asKind) {
   const isNew = !c;
-  const isFood = c ? !!c.food : !!asFood;
+  const kind = c ? ctKind(c) : asKind || 'cocktail';
+  const isFood = kind === 'food', isPlain = kind === 'drink';
+  const label = { food: 'Essen', drink: 'Getränk', cocktail: 'Cocktail' }[kind];
   const d = c || { name: '', alcoholic: false, price: 0, glass: 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: 'orange',
     ingredients: [{ amount: '', item: '' }], steps: '', note: '', photo: '' };
   let photo = d.photo || '';
@@ -195,7 +221,7 @@ function openCocktailForm(c, asFood) {
     <input class="ing-item" placeholder="Zutat" maxlength="60" value="${esc(i.item || '')}">
     <button type="button" class="btn small danger" data-rm aria-label="Zutat entfernen">✕</button></div>`;
   const modal = openModal(`
-    <div class="modal-head"><div class="grow"><h2>${isFood ? (isNew ? 'Neues Essen' : 'Essen bearbeiten') : (isNew ? 'Neuer Cocktail' : 'Cocktail bearbeiten')}</h2></div>
+    <div class="modal-head"><div class="grow"><h2>${isNew ? (isFood ? 'Neues Essen' : isPlain ? 'Neues Getränk' : 'Neuer Cocktail') : label + ' bearbeiten'}</h2></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <form id="ctForm" class="ev-form">
       <div class="ct-form-top">
@@ -218,11 +244,13 @@ function openCocktailForm(c, asFood) {
         <label class="btn small" style="margin:0">📷 Foto wählen<input type="file" id="cPhoto" accept="image/*" hidden></label>
         <button type="button" class="btn small" id="cNoPhoto" ${photo ? '' : 'hidden'}>Foto entfernen (Illustration zeigen)</button>
       </div>
+      <div ${isPlain ? 'hidden' : ''}>
       <h3 class="sub-title">Zutaten</h3>
       <div id="ingList">${(d.ingredients && d.ingredients.length ? d.ingredients : [{}]).map(ingRow).join('')}</div>
       <button type="button" class="btn small" id="ingAdd" style="margin-top:6px">＋ Zutat</button>
       <label for="cSteps">Zubereitung (jede Zeile ein Schritt)</label>
       <textarea id="cSteps" rows="5" maxlength="2000">${esc(d.steps || '')}</textarea>
+      </div>
       <label for="cNote">Hinweis (optional)</label>
       <input id="cNote" maxlength="120" value="${esc(d.note || '')}" placeholder="z. B. Unser Klassiker am Lagerfeuer">
       <p class="form-error" hidden></p>
@@ -232,7 +260,7 @@ function openCocktailForm(c, asFood) {
     </form>`);
   modal.classList.add('wide');
   const $ = id => modal.querySelector('#' + id);
-  const current = () => ({ name: $('cName').value || 'Cocktail', food: isFood, glass: $('cGlass').value, garnish: $('cGarnish').value,
+  const current = () => ({ name: $('cName').value || label, food: isFood, glass: $('cGlass').value, garnish: $('cGarnish').value,
     colors: [$('cTop').value, $('cBottom').value], photo });
   const preview = () => { $('ctPreview').innerHTML = ctImage(current()); $('cNoPhoto').hidden = !photo; };
   preview();
@@ -257,9 +285,9 @@ function openCocktailForm(c, asFood) {
       amount: r.querySelector('.ing-amount').value.trim(), item: r.querySelector('.ing-item').value.trim() })).filter(i => i.item);
     const err = msg => { const e = modal.querySelector('.form-error'); e.textContent = msg; e.hidden = !msg; };
     if (!name) return err('Bitte einen Namen eingeben.');
-    if (!ingredients.length) return err('Bitte mindestens eine Zutat eintragen.');
+    if (!ingredients.length && !isPlain) return err('Bitte mindestens eine Zutat eintragen.');
     const all = await DB.all('cocktail');
-    const rec = await DB.save('cocktail', { ...(c || {}), name, food: isFood, alcoholic: !isFood && $('cAlc').checked, price: parsePrice($('cPrice').value),
+    const rec = await DB.save('cocktail', { ...(c || {}), name, food: isFood, plain: isPlain, alcoholic: !isFood && $('cAlc').checked, price: parsePrice($('cPrice').value),
       glass: $('cGlass').value, garnish: $('cGarnish').value, colors: [$('cTop').value, $('cBottom').value],
       ingredients, steps: $('cSteps').value.trim(), note: $('cNote').value.trim(), photo,
       order: c ? c.order : all.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 1 });
@@ -297,7 +325,7 @@ async function openCocktailsToDrinks(list, onlyId) {
     ${events.length ? `
       <label for="tdEvent">Getränke-Event</label>
       <select id="tdEvent">${events.map(e => `<option value="${e.id}" ${e.id === currentEventId() ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
-      <h3 class="sub-title">Cocktails &amp; Essen</h3>
+      <h3 class="sub-title">Getränke, Cocktails &amp; Essen</h3>
       <div class="perm-grid">${list.map(c => `<label class="check"><input type="checkbox" name="ct" value="${c.id}" ${!onlyId || onlyId === c.id ? 'checked' : ''}>
         ${esc(c.name)} <span class="muted">${c.price ? euro(c.price) : 'ohne Preis'}</span></label>`).join('')}</div>
       <p class="muted" style="font-size:14px">Gibt es das Getränk im Event schon, wird nur der Preis aktualisiert.</p>
@@ -308,7 +336,7 @@ async function openCocktailsToDrinks(list, onlyId) {
   modal.querySelector('#tdGo')?.addEventListener('click', async ev => {
     const evId = modal.querySelector('#tdEvent').value;
     const chosen = [...modal.querySelectorAll('[name=ct]:checked')].map(x => list.find(c => c.id === x.value));
-    if (!chosen.length) return alert('Bitte mindestens einen Cocktail auswählen.');
+    if (!chosen.length) return alert('Bitte mindestens einen Eintrag auswählen.');
     ev.currentTarget.disabled = true;
     const drinks = (await DB.all('drink')).filter(d => d.eventId === evId);
     let order = drinks.reduce((m, d) => Math.max(m, d.order ?? 0), 0);
@@ -336,8 +364,8 @@ const MENU_DECOS = {
   herbst: ['Herbst 🍂', ['🍂', '🎃', '🍁', '🌰', '🍄', '🍂']],
   flugplatz: ['Flugplatz ✈️', ['✈️', '☁️', '🪂', '🌤️', '☁️', '🛩️']],
 };
-const MENU_DEFAULTS = { title: 'Cocktailkarte', subtitle: '', prices: true, theme: 'klassisch', font: 'serif', deco: 'none', cols: 2, images: true, ingredients: true,
-  secFree: 'Alkoholfrei', secAlc: 'Mit Alkohol', secFood: 'Essen', foot: 'Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.' };
+const MENU_DEFAULTS = { title: 'Getränkekarte', subtitle: '', prices: true, theme: 'klassisch', font: 'serif', deco: 'none', cols: 2, images: true, ingredients: true,
+  secDrink: 'Getränke', secFree: 'Cocktails alkoholfrei', secAlc: 'Cocktails mit Alkohol', secFood: 'Essen', foot: 'Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.' };
 const menuPrefs = () => { try { return { ...MENU_DEFAULTS, ...JSON.parse(localStorage.getItem('ctMenu') || '{}') }; } catch { return { ...MENU_DEFAULTS }; } };
 
 function menuHtml(list, prefs) {
@@ -358,8 +386,9 @@ function menuHtml(list, prefs) {
         <h1>${esc(prefs.title || 'Cocktailkarte')}</h1>
         ${prefs.subtitle ? `<p class="menu-sub">${esc(prefs.subtitle)}</p>` : ''}
       </div>
-      ${section(prefs.secFree, list.filter(c => !c.food && !c.alcoholic))}
-      ${section(prefs.secAlc, list.filter(c => !c.food && c.alcoholic))}
+      ${section(prefs.secDrink, list.filter(c => ctKind(c) === 'drink'))}
+      ${section(prefs.secFree, list.filter(c => ctKind(c) === 'cocktail' && !c.alcoholic))}
+      ${section(prefs.secAlc, list.filter(c => ctKind(c) === 'cocktail' && c.alcoholic))}
       ${section(prefs.secFood, list.filter(c => c.food))}
       ${prefs.foot ? `<p class="menu-foot">${esc(prefs.foot)}</p>` : ''}
       <div class="menu-orn">✦</div>
@@ -390,8 +419,9 @@ function openCocktailMenu(list) {
         <h3 class="sub-title">Texte</h3>
         <label for="mTitle">Titel</label><input id="mTitle" maxlength="40" value="${esc(prefs.title)}">
         <label for="mSub">Untertitel (optional)</label><input id="mSub" maxlength="60" value="${esc(prefs.subtitle)}" placeholder="z. B. BayAirn 2026 · Bar am Lagerfeuer">
-        <label for="mSecFree">Überschrift alkoholfrei</label><input id="mSecFree" maxlength="40" value="${esc(prefs.secFree)}">
-        <label for="mSecAlc">Überschrift mit Alkohol</label><input id="mSecAlc" maxlength="40" value="${esc(prefs.secAlc)}">
+        <label for="mSecDrink">Überschrift Getränke</label><input id="mSecDrink" maxlength="40" value="${esc(prefs.secDrink)}">
+        <label for="mSecFree">Überschrift Cocktails alkoholfrei</label><input id="mSecFree" maxlength="40" value="${esc(prefs.secFree)}">
+        <label for="mSecAlc">Überschrift Cocktails mit Alkohol</label><input id="mSecAlc" maxlength="40" value="${esc(prefs.secAlc)}">
         <label for="mSecFood">Überschrift Essen</label><input id="mSecFood" maxlength="40" value="${esc(prefs.secFood)}">
         <label for="mFoot">Text unten (leer = keiner)</label><textarea id="mFoot" rows="2" maxlength="200">${esc(prefs.foot)}</textarea>
         <button class="btn small" type="button" id="mReset" style="margin-top:8px">Auf Standard zurücksetzen</button>
@@ -405,7 +435,7 @@ function openCocktailMenu(list) {
   const $ = id => modal.querySelector('#' + id);
   const read = () => ({ title: $('mTitle').value.trim(), subtitle: $('mSub').value.trim(), prices: $('mPrices').checked,
     theme: $('mTheme').value, font: $('mFont').value, deco: $('mDeco').value, cols: Number($('mCols').value), images: $('mImages').checked, ingredients: $('mIng').checked,
-    secFree: $('mSecFree').value.trim(), secAlc: $('mSecAlc').value.trim(), secFood: $('mSecFood').value.trim(), foot: $('mFoot').value.trim(),
+    secDrink: $('mSecDrink').value.trim(), secFree: $('mSecFree').value.trim(), secAlc: $('mSecAlc').value.trim(), secFood: $('mSecFood').value.trim(), foot: $('mFoot').value.trim(),
     ids: [...modal.querySelectorAll('[name=mc]:checked')].map(x => x.value) });
   const draw = () => {
     const p = read();

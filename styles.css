@@ -580,6 +580,7 @@ body:has(.fp-map.big) { overflow: hidden; }
 input[type=color] { width: 44px; height: 42px; padding: 2px; }
 
 /* Dezenter Link zur Einkaufsliste */
+.ct-section { font-size: 19px; margin: 18px 4px 10px; }
 .ct-footer-link { text-align: center; margin: 22px 0 6px; font-size: 14px; }
 .ct-footer-link a { color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--muted); }
 .ct-footer-link a:hover { color: var(--primary); border-color: var(--primary); }
