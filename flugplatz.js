@@ -70,7 +70,7 @@ async function renderBayPlatz() {
   const listOf = id => duties.filter(d => dutyAreas(id).includes(d.area)), count = id => listOf(id).length;
   const missing = duties.filter(d => d.date && span(d)[1] > now).reduce((n, d) => n + gapCount(d, shifts), 0);
   view.innerHTML = `
-    <section class="fp-map" id="fpMap" aria-label="3D-Karte des Flugplatzes">
+    <section class="fp-map${localStorage.fpNoLabels ? ' nolabels' : ''}" id="fpMap" aria-label="3D-Karte des Flugplatzes">
       <div class="fp-labels">${FP_AREAS.map(a => `<button class="fp-label" data-area="${a.id}" style="--c:${a.color}" hidden>
         <i></i>${esc(a.name)}${hasStation(a) ? ' <span title="Hier läuft ein Programm">🎯</span>' : ''}${count(a.id) ? `<b title="Einträge">${count(a.id)}</b>` : ''}</button>`).join('')}</div>
       <div class="fp-top">
@@ -80,6 +80,8 @@ async function renderBayPlatz() {
         <button class="btn" id="fpIn" aria-label="Näher heran">＋</button>
         <button class="btn" id="fpOut" aria-label="Weiter weg">−</button>
         <button class="btn" id="fpHome" aria-label="Ansicht zurücksetzen">⟲</button>
+        <button class="btn" id="fpTags" title="Beschriftung ein/aus" aria-label="Beschriftung zeigen" aria-pressed="${!localStorage.fpNoLabels}">🏷</button>
+        <button class="btn" id="fpBig" title="Großformat" aria-label="Großformat" aria-pressed="false">⛶</button>
       </div>
       <p class="fp-wait muted" id="fpWait">3D-Modell wird geladen …</p>
     </section>
@@ -110,6 +112,14 @@ async function renderBayPlatz() {
   $('fpIn').addEventListener('click', () => Platz3D.zoom(.75));
   $('fpOut').addEventListener('click', () => Platz3D.zoom(1.33));
   $('fpHome').addEventListener('click', () => Platz3D.setInside(Platz3D.isInside()));
+  const map = $('fpMap'), big = v => { map.classList.toggle('big', v); $('fpBig').setAttribute('aria-pressed', v); };
+  $('fpTags').addEventListener('click', () => {
+    const off = map.classList.toggle('nolabels');
+    if (off) localStorage.fpNoLabels = '1'; else delete localStorage.fpNoLabels;
+    $('fpTags').setAttribute('aria-pressed', !off);
+  });
+  $('fpBig').addEventListener('click', () => big(!map.classList.contains('big')));
+  map.addEventListener('keydown', ev => { if (ev.key === 'Escape') big(false); });
   showInside();
   const wait = $('fpWait');
   Platz3D.mount($('fpMap'), open).then(() => wait.remove()).catch(e => {

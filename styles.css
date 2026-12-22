@@ -523,6 +523,10 @@ main:has(.dp-layout) { max-width: 1250px; }
 .fp-top .btn { pointer-events: auto; }
 .fp-zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .fp-zoom .btn { width: 44px; height: 44px; padding: 0; font-size: 20px; }
+.fp-map.nolabels .fp-labels { display: none; }
+.fp-map.big { position: fixed; inset: 0; z-index: 9; width: auto; height: auto; left: 0; transform: none; border: 0; border-radius: 0; }
+body:has(.fp-map.big) { overflow: hidden; }
+.fp-zoom .btn[aria-pressed="true"] { background: #1f5fa8; color: #fff; }
 .fp-wait { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 20px; text-align: center; color: #33475b; pointer-events: none; }
 .fp-credit { font-size: 12px; margin: 6px 0 14px; }
 .fp-credit a { color: inherit; }
