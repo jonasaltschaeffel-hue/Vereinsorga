@@ -4,9 +4,9 @@
 // cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish, food (Essen), plain (normales Getränk ohne Rezept),
 //           ingredients [{amount, item}], steps (eine Zeile = ein Schritt), note, photo (Data-URL), order}
 
-const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug', flasche: 'Flasche 0,5 l' };
-const ctSize = c => c.glass === 'flasche' ? '0,5 l' : ''; // jede Flasche hat 0,5 Liter
-const ctKind = c => c.food ? 'food' : c.plain ? 'drink' : 'cocktail';
+const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug', flasche: 'Flasche', shot: 'Schnapsglas' };
+const ctKind = c => c.food ? 'food' : c.plain ? 'drink' : c.cat === 'longdrink' || c.cat === 'shot' ? c.cat : 'cocktail';
+const CT_KINDS = [['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['longdrink', '🥃 Longdrinks'], ['shot', '🔥 Shots'], ['food', '🍽️ Essen']];
 const CT_GARNISH = { lime: 'Limette', orange: 'Orange', pineapple: 'Ananas', mint: 'Minze', cherry: 'Kirsche', none: 'keine' };
 const ctState = { filter: 'all', query: '' };
 const canEditCt = () => Auth.can('cocktails_bearbeiten');
@@ -43,6 +43,30 @@ const DR_SAMPLES = [
   { id: 'dr-bier', name: 'Bier', alcoholic: true, glass: 'flasche', colors: ['#f7c04a', '#d9870f'] },
 ];
 
+// Vorschläge Longdrinks & Shots (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
+const LD_SAMPLES = [
+  { id: 'ld-vodka-e', name: 'Vodka-E', glass: 'highball', colors: ['#f4f7b0', '#d6e04a'], garnish: 'none',
+    ingredients: [['4 cl', 'Wodka'], ['', 'Energydrink zum Auffüllen'], ['', 'Eiswürfel']], steps: 'Glas mit Eis füllen.\nWodka hineingeben.\nMit Energydrink auffüllen und kurz umrühren.' },
+  { id: 'ld-vodka-o', name: 'Vodka-O', glass: 'highball', colors: ['#ffd27a', '#ff9e2e'], garnish: 'orange',
+    ingredients: [['4 cl', 'Wodka'], ['', 'Orangensaft zum Auffüllen'], ['', 'Eiswürfel']], steps: 'Glas mit Eis füllen.\nWodka hineingeben.\nMit Orangensaft auffüllen und umrühren.' },
+  { id: 'ld-eistee-korn', name: 'Eistee-Korn', glass: 'highball', colors: ['#f6c27a', '#c9772c'], garnish: 'none',
+    ingredients: [['4 cl', 'Korn'], ['', 'Pfirsich-Eistee zum Auffüllen'], ['', 'Eiswürfel']], steps: 'Glas mit Eis füllen.\nKorn hineingeben.\nMit Eistee auffüllen und umrühren.' },
+  { id: 'ld-cuba-libre', name: 'Cuba Libre', glass: 'highball', colors: ['#8a4b24', '#3d1d0b'], garnish: 'lime',
+    ingredients: [['4 cl', 'brauner Rum'], ['½', 'Limette (geviertelt)'], ['', 'Cola zum Auffüllen'], ['', 'Eiswürfel']], steps: 'Limette ins Glas drücken und hineingeben.\nGlas mit Eis füllen, Rum dazugeben.\nMit Cola auffüllen und umrühren.' },
+  { id: 'ld-gin-tonic', name: 'Gin Tonic', glass: 'highball', colors: ['#f4fbf6', '#d8ecdf'], garnish: 'lime',
+    ingredients: [['4 cl', 'Gin'], ['', 'Tonic Water zum Auffüllen'], ['1', 'Limettenscheibe'], ['', 'Eiswürfel']], steps: 'Glas mit Eis füllen.\nGin hineingeben.\nMit Tonic Water auffüllen, Limettenscheibe dazu.' },
+  { id: 'ld-whisky-cola', name: 'Whisky-Cola', glass: 'tumbler', colors: ['#9a5a2c', '#4a240e'], garnish: 'none',
+    ingredients: [['4 cl', 'Whiskey'], ['', 'Cola zum Auffüllen'], ['', 'Eiswürfel']], steps: 'Glas mit Eis füllen.\nWhiskey hineingeben.\nMit Cola auffüllen.' },
+].map(s => ({ ...s, cat: 'longdrink' }));
+const SH_SAMPLES = [
+  { id: 'sh-pfeffi', name: 'Pfeffi', colors: ['#b8f5c6', '#2fbf5a'], ingredients: [['2 cl', 'Pfefferminzlikör']], steps: 'Gut gekühlt ins Schnapsglas geben.' },
+  { id: 'sh-kraeuter', name: 'Kräuterlikör', colors: ['#6b3b1c', '#2b160a'], ingredients: [['2 cl', 'Kräuterlikör (z. B. Jägermeister)']], steps: 'Eiskalt ins Schnapsglas geben.' },
+  { id: 'sh-tequila', name: 'Tequila', colors: ['#fdf1c4', '#efd27a'], ingredients: [['2 cl', 'Tequila'], ['', 'Salz'], ['1', 'Zitronenspalte']], steps: 'Salz auf den Handrücken, ablecken.\nTequila trinken.\nIn die Zitronenspalte beißen.' },
+  { id: 'sh-saurer-apfel', name: 'Saurer Apfel', colors: ['#d9f99d', '#8bc34a'], ingredients: [['2 cl', 'Saurer-Apfel-Likör']], steps: 'Gut gekühlt ins Schnapsglas geben.' },
+  { id: 'sh-mexikaner', name: 'Mexikaner', colors: ['#ff8a65', '#c62828'], ingredients: [['1 cl', 'Korn'], ['1 cl', 'Tomatensaft'], ['1 Spritzer', 'Tabasco'], ['', 'Salz und Pfeffer']], steps: 'Korn und Tomatensaft ins Schnapsglas geben.\nMit Tabasco, Salz und Pfeffer abschmecken.' },
+  { id: 'sh-b52', name: 'B-52', colors: ['#f3e3c3', '#5d3a1a'], ingredients: [['1 cl', 'Kaffeelikör'], ['1 cl', 'Irish-Cream-Likör'], ['1 cl', 'Orangenlikör']], steps: 'Kaffeelikör ins Glas geben.\nIrish Cream vorsichtig über einen Löffelrücken darüberschichten.\nOrangenlikör ebenso als oberste Schicht.' },
+].map(s => ({ ...s, cat: 'shot', glass: 'shot', garnish: 'none' }));
+
 async function loadCocktails() {
   let list = await DB.all('cocktail');
   if (canEditCt()) {
@@ -59,6 +83,11 @@ async function loadCocktails() {
         if (rec && !rec.bottled) await DB.save('cocktail', { ...rec, glass: s.glass, colors: s.colors, bottled: true });
       }
     }
+    const names = new Set(list.map(c => norm(c.name)));
+    for (const [i, s] of [...LD_SAMPLES, ...SH_SAMPLES].entries()) {
+      if (!known.has(s.id) && !names.has(norm(s.name))) await DB.save('cocktail', { alcoholic: true, price: 0, note: '', photo: '', ...s,
+        ingredients: s.ingredients.map(([amount, item]) => ({ amount, item })), order: 100 + i });
+    }
     list = await DB.all('cocktail');
   }
   return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'de'));
@@ -73,6 +102,7 @@ function cocktailSvg(c) {
     tumbler: { glass: 'M54 82 L146 82 L140 176 L60 176 Z', liquid: 'M57 100 L143 100 L138 172 L62 172 Z', ice: [[68, 108], [100, 116]], straw: true },
     hurricane: { glass: 'M64 34 C50 70 72 96 84 118 C92 134 84 150 90 160 L110 160 C116 150 108 134 116 118 C128 96 150 70 136 34 Z',
       liquid: 'M64 58 C58 82 76 102 86 118 C93 132 87 148 92 156 L108 156 C113 148 107 132 114 118 C124 102 142 82 136 58 Z', base: true, straw: true },
+    shot: { glass: 'M76 104 L124 104 L118 176 L82 176 Z', liquid: 'M79 118 L121 118 L116 172 L84 172 Z' },
     cocktail: { glass: 'M36 46 L164 46 L106 112 L106 160 L94 160 L94 112 Z', liquid: 'M50 58 L150 58 L100 106 Z', base: true },
     tasse: { glass: 'M52 62 L136 62 L132 166 Q131 176 121 176 L67 176 Q57 176 56 166 Z', liquid: 'M55 82 L133 82 L129 164 Q128 172 120 172 L68 172 Q60 172 59 164 Z',
       handle: 'M135 84 C172 84 172 148 132 148' },
@@ -96,7 +126,7 @@ function cocktailSvg(c) {
     ${(s.ice || []).map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="20" rx="5" fill="#fff" opacity=".45" transform="rotate(12 ${x + 11} ${y + 10})"/>`).join('')}
     ${s.handle ? `<path d="${s.handle}" fill="none" stroke="#9fb3c4" stroke-width="7" stroke-linecap="round" opacity=".8"/>` : ''}
     <path d="${s.glass}" fill="#ffffff" fill-opacity=".18" stroke="#9fb3c4" stroke-width="3" stroke-linejoin="round"/>
-    ${s.bottle ? '<rect x="86" y="16" width="28" height="12" rx="3" fill="#e8505b"/><rect x="74" y="116" width="52" height="36" rx="4" fill="#ffffff" opacity=".85"/><text x="100" y="140" font-size="15" font-weight="700" text-anchor="middle" fill="#555" font-family="sans-serif">0,5 l</text>' : ''}
+    ${s.bottle ? '<rect x="86" y="16" width="28" height="12" rx="3" fill="#e8505b"/><rect x="74" y="116" width="52" height="36" rx="4" fill="#ffffff" opacity=".85"/>' : ''}
     ${s.base ? '<ellipse cx="100" cy="164" rx="36" ry="7" fill="#ffffff" fill-opacity=".3" stroke="#9fb3c4" stroke-width="3"/>' : ''}
     ${garnish}
   </svg>`;
@@ -117,13 +147,13 @@ async function renderCocktails() {
   view.innerHTML = `
     <div class="card">
       <div class="action-row">
-        ${edit ? '<button class="btn primary" id="ctNewDrink">＋ Getränk</button><button class="btn primary" id="ctNew">＋ Cocktail</button><button class="btn primary" id="ctNewFood">＋ Essen</button>' : ''}
+        ${edit ? '<button class="btn primary" id="ctNewDrink">＋ Getränk</button><button class="btn primary" id="ctNew">＋ Cocktail</button><button class="btn primary" id="ctNewLong">＋ Longdrink</button><button class="btn primary" id="ctNewShot">＋ Shot</button><button class="btn primary" id="ctNewFood">＋ Essen</button>' : ''}
         <button class="btn" id="ctMenu">🖨 Getränkekarte</button>
         ${Auth.can('einrichtung') ? '<button class="btn" id="ctToDrinks">🥤 In Getränkevergabe übernehmen</button>' : ''}
       </div>
-      <input type="search" id="ctSearch" placeholder="🔍 Getränk, Cocktail, Essen oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
+      <input type="search" id="ctSearch" placeholder="🔍 Getränk, Cocktail, Shot, Essen oder Zutat suchen …" autocomplete="off" value="${esc(ctState.query)}" style="margin-top:12px">
       <div class="chips" id="ctFilter">
-        ${[['all', 'Alle'], ['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['food', '🍽️ Essen'], ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol']].map(([k, l]) =>
+        ${[['all', 'Alle'], ...CT_KINDS, ['free', 'Alkoholfrei'], ['alc', 'Mit Alkohol']].map(([k, l]) =>
           `<button class="chip ${ctState.filter === k ? 'active' : ''}" data-f="${k}">${l}</button>`).join('')}
       </div>
     </div>
@@ -139,9 +169,9 @@ async function renderCocktails() {
       <button class="ct-card" data-id="${c.id}">
         <span class="ct-thumb">${ctImage(c)}</span>
         <strong>${esc(c.name)}</strong>
-        <span class="ct-meta">${ctBadge(c)}${ctSize(c) ? `<span class="tag">${ctSize(c)}</span>` : ''}${c.price ? `<span class="ct-price">${euro(c.price)}</span>` : ''}</span>
+        <span class="ct-meta">${ctBadge(c)}${c.price ? `<span class="ct-price">${euro(c.price)}</span>` : ''}</span>
       </button>`;
-    const html = [['drink', '🥤 Getränke'], ['cocktail', '🍹 Cocktails'], ['food', '🍽️ Essen']].map(([k, title]) => {
+    const html = CT_KINDS.map(([k, title]) => {
       const items = shown.filter(c => ctKind(c) === k);
       return items.length ? `<h2 class="ct-section">${title}</h2><div class="ct-grid">${items.map(card).join('')}</div>` : '';
     }).join('');
@@ -158,6 +188,8 @@ async function renderCocktails() {
     draw();
   });
   document.getElementById('ctNew')?.addEventListener('click', () => openCocktailForm(null));
+  document.getElementById('ctNewLong')?.addEventListener('click', () => openCocktailForm(null, 'longdrink'));
+  document.getElementById('ctNewShot')?.addEventListener('click', () => openCocktailForm(null, 'shot'));
   document.getElementById('ctNewFood')?.addEventListener('click', () => openCocktailForm(null, 'food'));
   document.getElementById('ctNewDrink')?.addEventListener('click', () => openCocktailForm(null, 'drink'));
   document.getElementById('ctMenu').addEventListener('click', () => openCocktailMenu(list));
@@ -220,8 +252,8 @@ function openCocktailForm(c, asKind) {
   const isNew = !c;
   const kind = c ? ctKind(c) : asKind || 'cocktail';
   const isFood = kind === 'food', isPlain = kind === 'drink';
-  const label = { food: 'Essen', drink: 'Getränk', cocktail: 'Cocktail' }[kind];
-  const d = c || { name: '', alcoholic: false, price: 0, glass: isPlain ? 'flasche' : 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: isPlain ? 'none' : 'orange',
+  const label = { food: 'Essen', drink: 'Getränk', cocktail: 'Cocktail', longdrink: 'Longdrink', shot: 'Shot' }[kind];
+  const d = c || { name: '', alcoholic: false, price: 0, glass: isPlain ? 'flasche' : kind === 'shot' ? 'shot' : 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: isPlain || kind === 'shot' ? 'none' : 'orange',
     ingredients: [{ amount: '', item: '' }], steps: '', note: '', photo: '' };
   let photo = d.photo || '';
   const ingRow = (i = {}) => `<div class="ing-row">
@@ -229,7 +261,7 @@ function openCocktailForm(c, asKind) {
     <input class="ing-item" placeholder="Zutat" maxlength="60" value="${esc(i.item || '')}">
     <button type="button" class="btn small danger" data-rm aria-label="Zutat entfernen">✕</button></div>`;
   const modal = openModal(`
-    <div class="modal-head"><div class="grow"><h2>${isNew ? (isFood ? 'Neues Essen' : isPlain ? 'Neues Getränk' : 'Neuer Cocktail') : label + ' bearbeiten'}</h2></div>
+    <div class="modal-head"><div class="grow"><h2>${isNew ? (isFood || isPlain ? 'Neues ' : 'Neuer ') + label : label + ' bearbeiten'}</h2></div>
       <button class="icon-btn" data-close aria-label="Schließen">✕</button></div>
     <form id="ctForm" class="ev-form">
       <div class="ct-form-top">
@@ -295,7 +327,7 @@ function openCocktailForm(c, asKind) {
     if (!name) return err('Bitte einen Namen eingeben.');
     if (!ingredients.length && !isPlain) return err('Bitte mindestens eine Zutat eintragen.');
     const all = await DB.all('cocktail');
-    const rec = await DB.save('cocktail', { ...(c || {}), name, food: isFood, plain: isPlain, alcoholic: !isFood && $('cAlc').checked, price: parsePrice($('cPrice').value),
+    const rec = await DB.save('cocktail', { ...(c || {}), name, food: isFood, plain: isPlain, cat: kind === 'longdrink' || kind === 'shot' ? kind : '', alcoholic: !isFood && $('cAlc').checked, price: parsePrice($('cPrice').value),
       glass: $('cGlass').value, garnish: $('cGarnish').value, colors: [$('cTop').value, $('cBottom').value],
       ingredients, steps: $('cSteps').value.trim(), note: $('cNote').value.trim(), photo,
       order: c ? c.order : all.reduce((m, x) => Math.max(m, x.order ?? 0), 0) + 1 });
@@ -373,7 +405,7 @@ const MENU_DECOS = {
   flugplatz: ['Flugplatz ✈️', ['✈️', '☁️', '🪂', '🌤️', '☁️', '🛩️']],
 };
 const MENU_DEFAULTS = { title: 'Getränkekarte', subtitle: '', prices: true, theme: 'klassisch', font: 'serif', deco: 'none', cols: 2, images: true, ingredients: true,
-  secDrink: 'Getränke', secFree: 'Cocktails alkoholfrei', secAlc: 'Cocktails mit Alkohol', secFood: 'Essen', foot: 'Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.' };
+  secDrink: 'Getränke', secFree: 'Cocktails alkoholfrei', secAlc: 'Cocktails mit Alkohol', secLong: 'Longdrinks', secShot: 'Shots', secFood: 'Essen', foot: 'Alkoholische Getränke geben wir nur an Personen ab 18 Jahren aus.' };
 const menuPrefs = () => { try { return { ...MENU_DEFAULTS, ...JSON.parse(localStorage.getItem('ctMenu') || '{}') }; } catch { return { ...MENU_DEFAULTS }; } };
 
 function menuHtml(list, prefs) {
@@ -381,7 +413,7 @@ function menuHtml(list, prefs) {
     <div class="menu-item">
       ${prefs.images ? `<div class="menu-thumb">${ctImage(c)}</div>` : ''}
       <div class="menu-text">
-        <div class="menu-line"><span class="menu-name">${esc(c.name)}${ctSize(c) ? ` <small>${ctSize(c)}</small>` : ''}</span>${prefs.prices && c.price ? `<span class="menu-dots"></span><span class="menu-price">${euro(c.price)}</span>` : ''}</div>
+        <div class="menu-line"><span class="menu-name">${esc(c.name)}</span>${prefs.prices && c.price ? `<span class="menu-dots"></span><span class="menu-price">${euro(c.price)}</span>` : ''}</div>
         ${prefs.ingredients ? `<div class="menu-ing">${esc((c.ingredients || []).map(i => i.item.replace(/\s*\(.*?\)/g, '').replace(/ zum Auffüllen/i, '')).filter(x => !/eiswürfel|crushed ice/i.test(x)).join(' · '))}</div>` : ''}
       </div>
     </div>`;
@@ -397,6 +429,8 @@ function menuHtml(list, prefs) {
       ${section(prefs.secDrink, list.filter(c => ctKind(c) === 'drink'))}
       ${section(prefs.secFree, list.filter(c => ctKind(c) === 'cocktail' && !c.alcoholic))}
       ${section(prefs.secAlc, list.filter(c => ctKind(c) === 'cocktail' && c.alcoholic))}
+      ${section(prefs.secLong, list.filter(c => ctKind(c) === 'longdrink'))}
+      ${section(prefs.secShot, list.filter(c => ctKind(c) === 'shot'))}
       ${section(prefs.secFood, list.filter(c => c.food))}
       ${prefs.foot ? `<p class="menu-foot">${esc(prefs.foot)}</p>` : ''}
       <div class="menu-orn">✦</div>
@@ -430,6 +464,8 @@ function openCocktailMenu(list) {
         <label for="mSecDrink">Überschrift Getränke</label><input id="mSecDrink" maxlength="40" value="${esc(prefs.secDrink)}">
         <label for="mSecFree">Überschrift Cocktails alkoholfrei</label><input id="mSecFree" maxlength="40" value="${esc(prefs.secFree)}">
         <label for="mSecAlc">Überschrift Cocktails mit Alkohol</label><input id="mSecAlc" maxlength="40" value="${esc(prefs.secAlc)}">
+        <label for="mSecLong">Überschrift Longdrinks</label><input id="mSecLong" maxlength="40" value="${esc(prefs.secLong)}">
+        <label for="mSecShot">Überschrift Shots</label><input id="mSecShot" maxlength="40" value="${esc(prefs.secShot)}">
         <label for="mSecFood">Überschrift Essen</label><input id="mSecFood" maxlength="40" value="${esc(prefs.secFood)}">
         <label for="mFoot">Text unten (leer = keiner)</label><textarea id="mFoot" rows="2" maxlength="200">${esc(prefs.foot)}</textarea>
         <button class="btn small" type="button" id="mReset" style="margin-top:8px">Auf Standard zurücksetzen</button>
@@ -443,7 +479,7 @@ function openCocktailMenu(list) {
   const $ = id => modal.querySelector('#' + id);
   const read = () => ({ title: $('mTitle').value.trim(), subtitle: $('mSub').value.trim(), prices: $('mPrices').checked,
     theme: $('mTheme').value, font: $('mFont').value, deco: $('mDeco').value, cols: Number($('mCols').value), images: $('mImages').checked, ingredients: $('mIng').checked,
-    secDrink: $('mSecDrink').value.trim(), secFree: $('mSecFree').value.trim(), secAlc: $('mSecAlc').value.trim(), secFood: $('mSecFood').value.trim(), foot: $('mFoot').value.trim(),
+    secDrink: $('mSecDrink').value.trim(), secFree: $('mSecFree').value.trim(), secAlc: $('mSecAlc').value.trim(), secLong: $('mSecLong').value.trim(), secShot: $('mSecShot').value.trim(), secFood: $('mSecFood').value.trim(), foot: $('mFoot').value.trim(),
     ids: [...modal.querySelectorAll('[name=mc]:checked')].map(x => x.value) });
   const draw = () => {
     const p = read();

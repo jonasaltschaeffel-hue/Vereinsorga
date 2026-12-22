@@ -7,7 +7,7 @@
 
 const POPULARITY = [[0.5, 'wenig'], [1, 'normal'], [2, 'sehr beliebt']];
 // Flüssigkeit pro Glas (für „zum Auffüllen“), in Litern – Eis nimmt den Rest ein
-const GLASS_FILL = { highball: 0.25, hurricane: 0.3, tumbler: 0.2, cocktail: 0.12, tasse: 0.25 };
+const GLASS_FILL = { highball: 0.25, hurricane: 0.3, tumbler: 0.2, cocktail: 0.12, tasse: 0.25, flasche: 0.5, shot: 0.02 }; // eine Flasche hat 0,5 l
 const ICE_PER_DRINK = 150; // Gramm Eis pro Cocktail
 
 function partyConfig() {
