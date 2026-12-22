@@ -4,7 +4,7 @@
 // cocktail {name, alcoholic, price, glass, colors [oben, unten], garnish, food (Essen), plain (normales Getränk ohne Rezept),
 //           ingredients [{amount, item}], steps (eine Zeile = ein Schritt), note, photo (Data-URL), order}
 
-const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug' };
+const CT_GLASSES = { highball: 'Longdrinkglas', hurricane: 'Hurricane-Glas', cocktail: 'Cocktailschale', tumbler: 'Tumbler', tasse: 'Glastasse', krug: 'Bierkrug', flasche: 'Flasche' };
 const ctKind = c => c.food ? 'food' : c.plain ? 'drink' : 'cocktail';
 const CT_GARNISH = { lime: 'Limette', orange: 'Orange', pineapple: 'Ananas', mint: 'Minze', cherry: 'Kirsche', none: 'keine' };
 const ctState = { filter: 'all', query: '' };
@@ -32,14 +32,14 @@ const CT_SAMPLES = [
     steps: 'Säfte und Zuckersirup mit Eis im Shaker kurz schütteln.\nIn ein Glas mit Eis abseihen.\nMit Sodawasser auffüllen.\nMit einer Orangenscheibe garnieren.' },
 ];
 
-// Normale Getränke (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
+// Normale Getränke in Flaschen (feste IDs; werden einmal angelegt, gelöschte kommen nicht wieder)
 const DR_SAMPLES = [
-  { id: 'dr-wasser', name: 'Wasser', glass: 'highball', colors: ['#eef8ff', '#cfe9fb'] },
-  { id: 'dr-limo-gelb', name: 'Gelbe Limo', glass: 'highball', colors: ['#fff59d', '#ffd54f'] },
-  { id: 'dr-limo-weiss', name: 'Weiße Limo', glass: 'highball', colors: ['#fbfdf4', '#e6efd6'] },
-  { id: 'dr-apfelschorle', name: 'Apfelschorle', glass: 'highball', colors: ['#ffe9a8', '#f2bb4a'] },
-  { id: 'dr-spezi', name: 'Spezi', glass: 'highball', colors: ['#b5683a', '#5a2d14'] },
-  { id: 'dr-bier', name: 'Bier', alcoholic: true, glass: 'krug', colors: ['#fffbea', '#f2a516'] },
+  { id: 'dr-wasser', name: 'Wasser', glass: 'flasche', colors: ['#eef8ff', '#cfe9fb'] },
+  { id: 'dr-limo-gelb', name: 'Gelbe Limo', glass: 'flasche', colors: ['#fff59d', '#ffd54f'] },
+  { id: 'dr-limo-weiss', name: 'Weiße Limo', glass: 'flasche', colors: ['#fbfdf4', '#e6efd6'] },
+  { id: 'dr-apfelschorle', name: 'Apfelschorle', glass: 'flasche', colors: ['#ffe9a8', '#f2bb4a'] },
+  { id: 'dr-spezi', name: 'Spezi', glass: 'flasche', colors: ['#b5683a', '#5a2d14'] },
+  { id: 'dr-bier', name: 'Bier', alcoholic: true, glass: 'flasche', colors: ['#f7c04a', '#d9870f'] },
 ];
 
 async function loadCocktails() {
@@ -52,7 +52,11 @@ async function loadCocktails() {
       }
     }
     for (const [i, s] of DR_SAMPLES.entries()) {
-      if (!known.has(s.id)) await DB.save('cocktail', { alcoholic: false, price: 0, garnish: 'none', ...s, plain: true, ingredients: [], steps: '', note: '', photo: '', order: -100 + i });
+      if (!known.has(s.id)) await DB.save('cocktail', { alcoholic: false, price: 0, garnish: 'none', ...s, plain: true, bottled: true, ingredients: [], steps: '', note: '', photo: '', order: -100 + i });
+      else { // schon im Glas angelegt: einmalig auf Flasche umstellen
+        const rec = list.find(c => c.id === s.id);
+        if (rec && !rec.bottled) await DB.save('cocktail', { ...rec, glass: s.glass, colors: s.colors, bottled: true });
+      }
     }
     list = await DB.all('cocktail');
   }
@@ -71,6 +75,8 @@ function cocktailSvg(c) {
     cocktail: { glass: 'M36 46 L164 46 L106 112 L106 160 L94 160 L94 112 Z', liquid: 'M50 58 L150 58 L100 106 Z', base: true },
     tasse: { glass: 'M52 62 L136 62 L132 166 Q131 176 121 176 L67 176 Q57 176 56 166 Z', liquid: 'M55 82 L133 82 L129 164 Q128 172 120 172 L68 172 Q60 172 59 164 Z',
       handle: 'M135 84 C172 84 172 148 132 148' },
+    flasche: { glass: 'M89 26 L111 26 L111 58 C111 68 132 74 132 94 L132 170 Q132 180 122 180 L78 180 Q68 180 68 170 L68 94 C68 74 89 68 89 58 Z',
+      liquid: 'M71 92 L129 92 L129 168 Q129 177 120 177 L80 177 Q71 177 71 168 Z', bottle: true },
   };
   const s = shapes[c.glass === 'krug' ? 'tasse' : c.glass] || shapes.highball;
   const garnish = {
@@ -89,6 +95,7 @@ function cocktailSvg(c) {
     ${(s.ice || []).map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="20" rx="5" fill="#fff" opacity=".45" transform="rotate(12 ${x + 11} ${y + 10})"/>`).join('')}
     ${s.handle ? `<path d="${s.handle}" fill="none" stroke="#9fb3c4" stroke-width="7" stroke-linecap="round" opacity=".8"/>` : ''}
     <path d="${s.glass}" fill="#ffffff" fill-opacity=".18" stroke="#9fb3c4" stroke-width="3" stroke-linejoin="round"/>
+    ${s.bottle ? '<rect x="86" y="16" width="28" height="12" rx="3" fill="#e8505b"/><rect x="74" y="116" width="52" height="36" rx="4" fill="#ffffff" opacity=".85"/>' : ''}
     ${s.base ? '<ellipse cx="100" cy="164" rx="36" ry="7" fill="#ffffff" fill-opacity=".3" stroke="#9fb3c4" stroke-width="3"/>' : ''}
     ${garnish}
   </svg>`;
@@ -213,7 +220,7 @@ function openCocktailForm(c, asKind) {
   const kind = c ? ctKind(c) : asKind || 'cocktail';
   const isFood = kind === 'food', isPlain = kind === 'drink';
   const label = { food: 'Essen', drink: 'Getränk', cocktail: 'Cocktail' }[kind];
-  const d = c || { name: '', alcoholic: false, price: 0, glass: 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: 'orange',
+  const d = c || { name: '', alcoholic: false, price: 0, glass: isPlain ? 'flasche' : 'highball', colors: ['#ffd27a', '#ff9e4a'], garnish: isPlain ? 'none' : 'orange',
     ingredients: [{ amount: '', item: '' }], steps: '', note: '', photo: '' };
   let photo = d.photo || '';
   const ingRow = (i = {}) => `<div class="ing-row">
